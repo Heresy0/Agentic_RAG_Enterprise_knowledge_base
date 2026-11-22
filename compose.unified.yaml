@@ -1,11 +1,11 @@
 # Application layer only. Restore/provision dependencies separately.
-# All relative host paths are resolved from deploy/unified_workspace/.
+# Relative host paths are resolved from the directory containing this file.
 name: ${UNIFIED_PROJECT_NAME:-knowledge-unified-portable}
 
 x-app: &app
   image: ${UNIFIED_IMAGE:-enterprise-knowledge-api:unified-local}
   build:
-    context: ../..
+    context: .
     dockerfile: Dockerfile
   restart: unless-stopped
   networks: [workspaces, dependencies]
