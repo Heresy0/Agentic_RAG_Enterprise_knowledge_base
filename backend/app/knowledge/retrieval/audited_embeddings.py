@@ -3,8 +3,8 @@ from contextvars import ContextVar
 
 from langchain_core.embeddings import Embeddings
 
-from ..model_usage import ModelCall
-from .request_budget import active_deadline, remaining_timeout
+from ...model_usage import ModelCall
+from ..request_budget import active_deadline, remaining_timeout
 
 _stage = ContextVar("embedding_usage_stage", default="document_embedding")
 

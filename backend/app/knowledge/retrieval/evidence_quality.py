@@ -7,7 +7,7 @@ import re
 
 from langchain_core.documents import Document
 
-from ..documents.chunk_quality import classify_chunk
+from ...documents.chunk_quality import classify_chunk
 
 _METADATA_QUERY = re.compile(
     r"(?:文档编号|版本号|版本|生效日期|失效日期|复审日期|有效期|适用范围|"

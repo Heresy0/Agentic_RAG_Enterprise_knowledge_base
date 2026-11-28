@@ -13,7 +13,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from backend.app.config import read_milvus_token_file
-from backend.app.knowledge.milvus_store import MilvusVectorStore, VectorStoreUnavailable
+from backend.app.knowledge.retrieval.milvus_store import MilvusVectorStore, VectorStoreUnavailable
 
 READ_PRIVILEGES = {"Search", "Query", "DescribeCollection", "IndexDetail", "GetLoadState"}
 WRITE_PRIVILEGES = READ_PRIVILEGES | {"Upsert", "Delete"}

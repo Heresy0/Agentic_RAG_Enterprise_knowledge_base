@@ -10,7 +10,7 @@ from ..db.models import EMBEDDING_DIMENSION
 from ..documents.document_splitter import split_docx
 from ..documents.pdf_splitter import split_pdf
 from ..documents.text_splitter import split_markdown, split_txt
-from .audited_embeddings import AuditedEmbeddings
+from .retrieval.audited_embeddings import AuditedEmbeddings
 
 
 CHUNKING_VERSION = "structured-v7"

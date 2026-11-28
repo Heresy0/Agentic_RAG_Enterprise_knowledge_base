@@ -7,7 +7,7 @@ from prometheus_client import REGISTRY, generate_latest
 from test_answer_service import build_service, make_document, answer
 from test_evidence_feedback import setup, complete, execute
 from backend.app.evaluation.trace import record_rag_event, record_answer_decision
-from backend.app.knowledge.answer_models import AnswerDraft, AnswerClaim
+from backend.app.knowledge.answer.models import AnswerDraft, AnswerClaim
 from backend.app.knowledge.rag_budget import RagBudget, RagBudgetExceeded
 
 

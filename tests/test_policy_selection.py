@@ -5,10 +5,10 @@ import pytest
 from langchain_core.documents import Document
 
 from backend.app.documents.policy_metadata import enrich_chunks, extract_policy
-from backend.app.knowledge.evidence_selection import query_period, select_evidence
-from backend.app.knowledge.context_builder import ContextBuilder
-from backend.app.knowledge.rerank_retriever import RerankRetriever
-from backend.app.knowledge.reranker import BaseReranker, RerankResult, RerankError
+from backend.app.knowledge.retrieval.evidence_selection import query_period, select_evidence
+from backend.app.knowledge.context.builder import ContextBuilder
+from backend.app.knowledge.retrieval.rerank_retriever import RerankRetriever
+from backend.app.knowledge.retrieval.reranker import BaseReranker, RerankResult, RerankError
 from langchain_core.retrievers import BaseRetriever
 
 
@@ -125,8 +125,8 @@ def test_explicit_acyclic_supersession_chain_keeps_final_version():
 
 
 def test_policy_header_is_citable_for_version_and_date_not_new_business_amounts():
-    from backend.app.knowledge.answer_models import AnswerClaim, AnswerDraft
-    from backend.app.knowledge.answer_validation import AnswerValidator
+    from backend.app.knowledge.answer.models import AnswerClaim, AnswerDraft
+    from backend.app.knowledge.answer.validation import AnswerValidator
     ctx = ContextBuilder().build([document("差旅制度", "住宿650元", {
         "effective_from": "2026-07-01", "business_version": "1.4"})])
     draft = AnswerDraft(answerable=True, claims=[AnswerClaim(

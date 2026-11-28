@@ -7,7 +7,7 @@ import pytest
 import requests
 
 from backend.app.config import read_milvus_token_file, required_env
-from backend.app.knowledge.milvus_store import MilvusVectorStore, vector_record_id
+from backend.app.knowledge.retrieval.milvus_store import MilvusVectorStore, vector_record_id
 from backend.app.security.retrieval_scope import RetrievalScope
 
 pytestmark = pytest.mark.integration

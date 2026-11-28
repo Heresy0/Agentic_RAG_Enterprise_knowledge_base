@@ -3,21 +3,21 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, create_model
 
-from .answer_contract import direct_answer_errors
-from .answer_models import AnswerClaim, EvidenceFirstAnswerDraft
-from .answer_validation import interaction_errors
+from .contract import direct_answer_errors
+from .models import AnswerClaim, EvidenceFirstAnswerDraft
+from .validation import interaction_errors
 
 
 def generation_schema(context=None, *, claim=False):
-    from ..manufacturing.answer_context import current_manufacturing_context
+    from ...manufacturing.answer_context import current_manufacturing_context
     manufacturing = current_manufacturing_context() is not None or context is not None and bool(context.business_items)
     if manufacturing:
-        from ..manufacturing.generation_models import (ManufacturingClaim, ManufacturingGenerationDraft,
+        from ...manufacturing.generation_models import (ManufacturingClaim, ManufacturingGenerationDraft,
             ExecutionManufacturingClaim, ExecutionManufacturingGenerationDraft)
         active = current_manufacturing_context()
         if (active is not None and getattr(active.context.record,'schema_version',None)=='openmes-work-order-v1' or
                 context is not None and any(row.field_name=='work_order_number' for row in context.business_items)):
-            from ..manufacturing.generation_models import BatchManufacturingClaim, BatchManufacturingGenerationDraft
+            from ...manufacturing.generation_models import BatchManufacturingClaim, BatchManufacturingGenerationDraft
             return BatchManufacturingClaim if claim else BatchManufacturingGenerationDraft
         if (active is not None and getattr(active.context.record, 'execution', None) is not None or
                 context is not None and any(row.field_name == 'operation_id' for row in context.business_items)):
@@ -38,7 +38,7 @@ def reference_schema(context, *, claim_type=AnswerClaim, draft_type=EvidenceFirs
 
 def live_generation_schema(context):
     if context is not None and context.business_items:
-        from ..manufacturing.generation_selection import answer_schema
+        from ...manufacturing.generation_selection import answer_schema
         return answer_schema(context)
     if context is not None and context.items:
         return reference_schema(context)
@@ -47,17 +47,17 @@ def live_generation_schema(context):
 
 def with_manufacturing_rules(system, context, *, draft=None):
     if context.business_items:
-        from ..manufacturing.generation_selection import GroundedDraft
+        from ...manufacturing.generation_selection import GroundedDraft
         if isinstance(draft, GroundedDraft):
             return system + '\n业务编号和资料编号均为当前授权来源。保持后端已编译事实、角色和文字；本任务只修复覆盖及引用，不切换为source选择。'
-        from ..manufacturing.answer_context import MANUFACTURING_PROMPT
+        from ...manufacturing.answer_context import MANUFACTURING_PROMPT
         return system + MANUFACTURING_PROMPT
     return system
 
 
 def prepare_draft(result, context=None, *, schema=None):
     """Prepare current wire/internal drafts; historical decoding is offline-only."""
-    from ..manufacturing.generation_selection import GroundedDraft, LiveAnswerPlan, lower_answer_plan
+    from ...manufacturing.generation_selection import GroundedDraft, LiveAnswerPlan, lower_answer_plan
     if isinstance(result, LiveAnswerPlan):
         result = lower_answer_plan(result, context)
     schema = schema or (GroundedDraft if context is not None and context.business_items
@@ -73,7 +73,7 @@ def prepare_draft(result, context=None, *, schema=None):
     if result.response_type == "clarify" and result.evidence_gap is not None:
         result = result.model_copy(update={"evidence_gap": None})
     if context is not None and context.business_items:
-        from ..manufacturing.generation_models import compile_applicability_bindings
+        from ...manufacturing.generation_models import compile_applicability_bindings
         result = compile_applicability_bindings(result, context)
     return result
 

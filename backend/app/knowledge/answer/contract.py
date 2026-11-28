@@ -2,7 +2,7 @@
 import json
 import re
 
-from .query_planner import current_query_plan
+from ..query_planner import current_query_plan
 
 
 def asks_actual_completion_date(question):

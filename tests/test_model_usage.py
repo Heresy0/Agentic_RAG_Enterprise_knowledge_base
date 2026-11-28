@@ -22,8 +22,8 @@ from backend.app.db.model_usage_models import ModelUsageEvent, ModelUsageScope
 from backend.app.evaluation.trace import capture_trace
 from backend.app.evaluation.runner import score_trace
 from backend.app.evaluation.reporting import write_report
-from backend.app.knowledge.audited_embeddings import AuditedEmbeddings
-from backend.app.knowledge.reranker import QwenReranker, RerankError
+from backend.app.knowledge.retrieval.audited_embeddings import AuditedEmbeddings
+from backend.app.knowledge.retrieval.reranker import QwenReranker, RerankError
 from backend.app.model_usage import (ModelCall, UsageSink, estimate_cost, invoke_structured,
                                      normalize_usage, parse_prices, summarize_usage, usage_context)
 from backend.app.security.dependencies import get_current_principal

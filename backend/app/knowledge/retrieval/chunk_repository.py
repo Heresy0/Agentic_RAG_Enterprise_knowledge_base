@@ -6,16 +6,16 @@ from uuid import UUID
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
-from ..db.models import (
+from ...db.models import (
     EMBEDDING_DIMENSION,
     DocumentChunk,
     DocumentParent,
     KnowledgeDocument,
 )
-from ..security.retrieval_scope import RetrievalScope
-from ..documents.policy_metadata import extract_policy
-from ..documents.parent_chunks import body_text
-from ..documents.publication import published_predicate
+from ...security.retrieval_scope import RetrievalScope
+from ...documents.policy_metadata import extract_policy
+from ...documents.parent_chunks import body_text
+from ...documents.publication import published_predicate
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,7 +152,7 @@ class ChunkRepository:
             anchor = required.anchor
             row = rows.get(anchor.chunk_id)
             if row is None:
-                from ..manufacturing.scope import ManufacturingScopeChanged
+                from ...manufacturing.scope import ManufacturingScopeChanged
                 raise ManufacturingScopeChanged("决定选版的原文不可用。")
             if anchor.parent_id or expand_parents:
                 # Resolve each citation anchor separately: two required children
@@ -160,7 +160,7 @@ class ChunkRepository:
                 parents = self.parent_chunks(scope=scope, expected={anchor.chunk_id: expected[anchor.chunk_id]})
                 expanded = parents[0] if parents else None
                 if anchor.parent_id and (expanded is None or expanded.metadata.get("parent_id") != anchor.parent_id):
-                    from ..manufacturing.scope import ManufacturingScopeChanged
+                    from ...manufacturing.scope import ManufacturingScopeChanged
                     raise ManufacturingScopeChanged("决定选版的父块不可用。")
                 if expanded is not None and anchor.quote in expanded.content:
                     row = expanded

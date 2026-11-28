@@ -3,7 +3,7 @@ from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 from pydantic import ConfigDict, Field
 
-from ..security.retrieval_scope import RetrievalScope
+from ...security.retrieval_scope import RetrievalScope
 from .keyword_repository import PgKeywordRepository
 from .milvus_retriever import stored_chunk_to_document
 

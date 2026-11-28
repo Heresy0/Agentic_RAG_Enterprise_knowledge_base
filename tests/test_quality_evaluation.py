@@ -212,8 +212,8 @@ def test_raw_model_rank_and_scores_survive_opt_in_trace():
 
 def test_model_snapshot_precedes_policy_override_without_changing_runtime_order():
     from langchain_core.retrievers import BaseRetriever
-    from backend.app.knowledge.rerank_retriever import RerankRetriever
-    from backend.app.knowledge.reranker import BaseReranker, RerankResult
+    from backend.app.knowledge.retrieval.rerank_retriever import RerankRetriever
+    from backend.app.knowledge.retrieval.reranker import BaseReranker, RerankResult
     class Static(BaseRetriever):
         documents: list[Document]
         def _get_relevant_documents(self, query, *, run_manager):
@@ -236,7 +236,7 @@ def test_model_snapshot_precedes_policy_override_without_changing_runtime_order(
 
 
 def test_budget_exclusion_trace_identifies_the_skipped_evidence():
-    from backend.app.knowledge.context_builder import ContextBuilder
+    from backend.app.knowledge.context.builder import ContextBuilder
     first = Document(id="first", page_content="short first", metadata=dict(source="a"))
     large = Document(id="large", page_content="long" * 200, metadata=dict(source="b"))
     last = Document(id="last", page_content="short last", metadata=dict(source="c"))

@@ -5,8 +5,8 @@ untouched, and normal citation/numeric validation still runs afterwards.
 """
 import re
 
-from .answer_models import AnswerClaim
-from .evidence_expansion import asks_incident_cause, incident_identifiers, incident_cause_quote
+from .models import AnswerClaim
+from ..retrieval.evidence_expansion import asks_incident_cause, incident_identifiers, incident_cause_quote
 
 
 _STAGES = {

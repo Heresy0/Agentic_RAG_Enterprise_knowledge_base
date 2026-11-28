@@ -3,23 +3,23 @@ from langchain_core.embeddings import Embeddings
 from sqlalchemy.orm import Session
 
 from ..config import Settings
-from .hybrid_retriever import (
+from .retrieval.hybrid_retriever import (
     create_hybrid_retriever,
 )
-from .milvus_retriever import (
+from .retrieval.milvus_retriever import (
     MilvusRetriever,
     stored_chunk_to_document,
 )
-from .keyword_repository import PgKeywordRepository
-from .pg_bm25_retriever import PgBM25Retriever
+from .retrieval.keyword_repository import PgKeywordRepository
+from .retrieval.pg_bm25_retriever import PgBM25Retriever
 from .rag import create_embeddings
-from .reranker import BaseReranker, QwenReranker
-from .rerank_retriever import RerankRetriever
+from .retrieval.reranker import BaseReranker, QwenReranker
+from .retrieval.rerank_retriever import RerankRetriever
 from ..security.retrieval_scope import RetrievalScope
-from .chunk_repository import ChunkRepository
-from .milvus_store import MilvusVectorStore
-from .evidence_selection import select_evidence
-from .evidence_expansion import expand_incident_candidates
+from .retrieval.chunk_repository import ChunkRepository
+from .retrieval.milvus_store import MilvusVectorStore
+from .retrieval.evidence_selection import select_evidence
+from .retrieval.evidence_expansion import expand_incident_candidates
 from uuid import UUID
 from ..model_usage import audited_scope
 from ..evaluation.trace import record_documents, record_scope

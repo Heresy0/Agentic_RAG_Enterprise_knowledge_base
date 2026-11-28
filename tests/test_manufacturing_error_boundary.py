@@ -16,7 +16,7 @@ from backend.app.evaluation.trace import capture_trace
 from backend.app.integrations.mes import MESError, MESUnavailable
 from backend.app.manufacturing.errors import ManufacturingInputError
 from backend.app.manufacturing.scope import ManufacturingScopeChanged
-from backend.app.knowledge.milvus_store import VectorStoreUnavailable
+from backend.app.knowledge.retrieval.milvus_store import VectorStoreUnavailable
 from backend.app.quality.eval_budget import EvaluationStopped
 from backend.app.security.authorization import AuthorizationDenied
 from backend.app.security.business_scope import BusinessAuthorizationDenied

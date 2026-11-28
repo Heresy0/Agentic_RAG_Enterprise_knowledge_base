@@ -12,7 +12,7 @@ from backend.app.config import Settings
 from backend.app.db.models import DocumentChunk, KnowledgeDocument, VectorSyncJob
 from backend.app.db.session import create_database_engine, create_session_factory
 from backend.app.indexing.vector_sync_service import VectorSyncService
-from backend.app.knowledge.milvus_store import MilvusVectorStore
+from backend.app.knowledge.retrieval.milvus_store import MilvusVectorStore
 
 
 def audit(session, store):

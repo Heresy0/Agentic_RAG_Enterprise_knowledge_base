@@ -8,8 +8,8 @@ from uuid import UUID
 
 import requests
 
-from ..db.models import EMBEDDING_DIMENSION
-from .request_budget import active_deadline, remaining_timeout
+from ...db.models import EMBEDDING_DIMENSION
+from ..request_budget import active_deadline, remaining_timeout
 
 
 class VectorStoreUnavailable(RuntimeError):

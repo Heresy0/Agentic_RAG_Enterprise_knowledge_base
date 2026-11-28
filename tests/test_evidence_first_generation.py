@@ -1,11 +1,11 @@
 import pytest
 
 from backend.app.evaluation.metrics import score_answer
-from backend.app.knowledge.answer_coverage import coverage_snapshot
-from backend.app.knowledge.answer_models import AnswerCoverage, EvidenceFirstAnswerDraft
-from backend.app.knowledge.answer_validation import AnswerValidator
+from backend.app.knowledge.answer.coverage import coverage_snapshot
+from backend.app.knowledge.answer.models import AnswerCoverage, EvidenceFirstAnswerDraft
+from backend.app.knowledge.answer.validation import AnswerValidator
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.context.builder import ContextBuilder
 from backend.app.knowledge.rag_budget import RagBudget, rag_budget_scope
 from backend.app.evaluation.trace import capture_trace
 from test_answer_service import make_document, build_service, answer

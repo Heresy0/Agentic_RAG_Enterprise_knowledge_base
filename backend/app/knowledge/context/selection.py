@@ -6,7 +6,7 @@ authority or truth classifier. It never fetches documents or invents facts.
 import re
 import unicodedata
 
-from .evidence_quality import prefer_content
+from ..retrieval.evidence_quality import prefer_content
 
 _EVENTS = ("验收", "上线", "发布", "交付", "修复", "恢复", "关闭", "付款")
 _FINAL_QUERY = re.compile(r"最后|最终|实际|是否(?:已经|已)|何时|什么时候|哪天|日期|时间")

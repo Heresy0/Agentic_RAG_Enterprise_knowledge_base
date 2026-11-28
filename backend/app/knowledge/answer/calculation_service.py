@@ -8,7 +8,7 @@ import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal
 
-from .answer_models import AnswerClaim
+from .models import AnswerClaim
 
 
 class CalculationError(ValueError):

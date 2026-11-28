@@ -31,8 +31,8 @@ from backend.app.indexing.worker_heartbeat_service import (  # noqa: E402
     WorkerHeartbeatService,
 )
 from backend.app.indexing.vector_sync_service import VectorSyncService
-from backend.app.knowledge.milvus_store import MilvusVectorStore
-from backend.app.knowledge.keyword_repository import verify_keyword_index  # noqa: E402
+from backend.app.knowledge.retrieval.milvus_store import MilvusVectorStore
+from backend.app.knowledge.retrieval.keyword_repository import verify_keyword_index  # noqa: E402
 
 
 logger = logging.getLogger("backend.app.indexing_worker")

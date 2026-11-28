@@ -7,9 +7,9 @@ from sqlalchemy.orm import Session
 
 from backend.app.db.base import Base
 from backend.app.db.models import Tenant, User, KnowledgeBase, KnowledgeBaseUserGrant, KnowledgeDocument, DocumentChunk
-from backend.app.knowledge.chunk_repository import ChunkRepository
+from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
 from backend.app.knowledge.evidence_coordinator import EvidenceAccess
-from backend.app.knowledge.milvus_retriever import stored_chunk_to_document
+from backend.app.knowledge.retrieval.milvus_retriever import stored_chunk_to_document
 from backend.app.model_usage import usage_context
 from backend.app.security.authorization import AuthorizationDenied
 from backend.app.security.retrieval_scope import RetrievalScope

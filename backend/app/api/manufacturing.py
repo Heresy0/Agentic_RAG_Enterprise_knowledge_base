@@ -18,10 +18,10 @@ from ..governance.tenant_rate_limiter import RateLimiterUnavailable, TenantRateL
 from ..governance.tenant_concurrency_limiter import (ConcurrencyLimiterUnavailable, TenantConcurrencyExceeded,
     maintain_concurrency_lease)
 from ..integrations.mes import MESError, MESNotFound, MESUnavailable
-from ..knowledge.answer_models import AnswerResult
+from ..knowledge.answer.models import AnswerResult
 from ..knowledge.generation_errors import RECOVERABLE_GENERATION_ERRORS
-from ..knowledge.milvus_store import VectorStoreUnavailable
-from ..knowledge.conversations import ConversationBusy, ConversationNotFound
+from ..knowledge.retrieval.milvus_store import VectorStoreUnavailable
+from ..knowledge.conversation.store import ConversationBusy, ConversationNotFound
 from ..manufacturing.access import WorkOrderAccessService
 from ..manufacturing.batch_access import BatchExecutionAccess, public_execution
 from ..manufacturing.contracts import Contract, Identifier, ManufacturingQuestion

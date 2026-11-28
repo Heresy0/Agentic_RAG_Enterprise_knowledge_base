@@ -3,9 +3,9 @@ from uuid import uuid4
 from langchain_core.embeddings import Embeddings
 
 from backend.app.db.models import EMBEDDING_DIMENSION
-from backend.app.knowledge.milvus_retriever import MilvusRetriever
+from backend.app.knowledge.retrieval.milvus_retriever import MilvusRetriever
 from backend.app.security.retrieval_scope import RetrievalScope
-from backend.app.knowledge.chunk_repository import (
+from backend.app.knowledge.retrieval.chunk_repository import (
     ChunkRepository,
     VectorSearchHit,
 )

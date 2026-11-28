@@ -13,7 +13,7 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from ..knowledge.answer_service import AnswerService
-from ..knowledge.conversations import ConversationBusy, ConversationNotFound, invalidate_owned_context
+from ..knowledge.conversation.store import ConversationBusy, ConversationNotFound, invalidate_owned_context
 from ..audit_service import AuditService
 from ..model_usage import usage_context
 from ..quality.capture import capture_snapshot, QA_SNAPSHOTS

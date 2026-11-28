@@ -7,12 +7,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
-from .answer_models import AnswerDraft, GenerationAnswerDraft
-from .answer_coverage import coverage_errors
-from .context_builder import BuiltContext
+from .models import AnswerDraft, GenerationAnswerDraft
+from .coverage import coverage_errors
+from ..context.builder import BuiltContext
 from .calculation_service import CalculationError, compute
-from ..documents.policy_metadata import policy_label
-from .temporal import expand_omitted_years
+from ...documents.policy_metadata import policy_label
+from ..temporal import expand_omitted_years
 
 
 FACT_PATTERN = re.compile(
@@ -204,13 +204,13 @@ class AnswerValidator:
                 continue
 
             if context.business_items:
-                from ..manufacturing.answer_context import current_manufacturing_context, complete_source_statement
+                from ...manufacturing.answer_context import current_manufacturing_context, complete_source_statement
                 active = current_manufacturing_context()
                 business = {item.citation_id: item for item in context.business_items}
                 document_ids = {item.citation_id for item in context.items}
                 cited_business = [business[key] for key in claim.citations if key in business]
                 cited_documents = [item_map[key] for key in claim.citations if key in document_ids]
-                from ..manufacturing.generation_selection import GroundedDraft
+                from ...manufacturing.generation_selection import GroundedDraft
                 grounded = isinstance(draft, GroundedDraft) and claim.claim_kind is None
                 if active is not None and active.facts_only and claim.claim_kind not in (None, "business_fact"):
                     errors.append(f"第{claim_index}个工单字段查询不能用文档条件代替业务事实")
@@ -321,18 +321,18 @@ class AnswerValidator:
                 )
 
         if context.business_items:
-            from ..manufacturing.answer_context import current_manufacturing_context
-            from ..manufacturing.source_statements import duration_question, duration_verdict
+            from ...manufacturing.answer_context import current_manufacturing_context
+            from ...manufacturing.source_statements import duration_question, duration_verdict
             if duration_question(question) is not None and not any(duration_verdict(question, claim, context) for claim in draft.claims):
                 errors.append("停机时长判定缺少带完整引导语和阈值的适用指导书原文，不能仅重复阈值或推断其他触发条件")
             active = current_manufacturing_context()
-            from ..manufacturing.answer_context import requested_execution_fields
+            from ...manufacturing.answer_context import requested_execution_fields
             required_fields = set(requested_execution_fields(question))
             answered_fields = {item_map[key].field_name for claim in draft.claims if claim.claim_kind == 'business_fact'
                 for key in claim.citations if key in item_map and hasattr(item_map[key], 'field_name')}
             if required_fields - answered_fields:
                 errors.append('缺少问题对象的业务字段：' + '、'.join(sorted(required_fields - answered_fields)))
-            from ..manufacturing.source_statements import execution_boundary_question, execution_boundary_verdict
+            from ...manufacturing.source_statements import execution_boundary_question, execution_boundary_verdict
             if execution_boundary_question(question) and execution_boundary_verdict(question, draft, context) is None:
                 errors.append('开工登记与检验签署的边界回答缺少适用指导书的独立检验及质量签署要求或对应开工来源')
             if active is not None and active.comparison and draft.answerable:

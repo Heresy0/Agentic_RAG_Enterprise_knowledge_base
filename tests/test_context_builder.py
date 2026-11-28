@@ -3,7 +3,7 @@ from langchain_core.documents import Document
 import pytest
 
 from backend.app.evaluation.trace import capture_trace
-from backend.app.knowledge.context_builder import (
+from backend.app.knowledge.context.builder import (
     BuiltContext,
     ContextBuilder,
 )

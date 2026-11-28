@@ -11,8 +11,8 @@ from uuid import UUID
 from ..config import Settings
 from ..db.session import create_database_engine, create_session_factory
 from ..knowledge.answer_service import AnswerService
-from ..knowledge.conversation_service import ConversationAnswerService, ConversationResolver
-from ..knowledge.conversations import ConversationStore
+from ..knowledge.conversation.service import ConversationAnswerService, ConversationResolver
+from ..knowledge.conversation.store import ConversationStore
 from ..knowledge.retrieval_service import RetrievalService
 from ..security.authorization import AuthorizationService
 from .metrics import score_answer, score_generation, summarize_records, summarize_generation

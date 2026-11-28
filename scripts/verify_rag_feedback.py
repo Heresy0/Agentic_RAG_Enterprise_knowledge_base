@@ -14,9 +14,9 @@ from langchain_core.documents import Document
 from backend.app.config import Settings
 from backend.app.evaluation.trace import capture_trace, record_documents, record_scope
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.evidence_feedback import EvidenceFeedback
-from backend.app.knowledge.evidence_selection import select_evidence
-from backend.app.knowledge.answer_coverage import coverage_errors
+from backend.app.knowledge.answer.evidence_feedback import EvidenceFeedback
+from backend.app.knowledge.retrieval.evidence_selection import select_evidence
+from backend.app.knowledge.answer.coverage import coverage_errors
 from pydantic import ValidationError
 from backend.app.model_usage import summarize_usage, usage_context
 from backend.app.security.retrieval_scope import RetrievalScope

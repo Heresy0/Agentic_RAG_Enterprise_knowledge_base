@@ -8,9 +8,9 @@ from test_agentic_rag_integration import scenario
 from test_milvus_integration import postgres_session, vector_store
 from backend.app.db.models import KnowledgeBaseUserGrant, KnowledgeDocument
 from backend.app.evaluation.trace import capture_trace
-from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft, GenerationAnswerDraft
+from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft, GenerationAnswerDraft
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.answer_repair import AnswerRepair
+from backend.app.knowledge.answer.repair import AnswerRepair
 from backend.app.model_usage import usage_context
 from backend.app.security.authorization import AuthorizationDenied
 

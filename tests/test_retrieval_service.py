@@ -5,15 +5,15 @@ import pytest
 
 from backend.app.knowledge import retrieval_service as service_module
 from backend.app.db.models import EMBEDDING_DIMENSION
-from backend.app.knowledge.reranker import BaseReranker, RerankResult
+from backend.app.knowledge.retrieval.reranker import BaseReranker, RerankResult
 from backend.app.knowledge.retrieval_service import RetrievalService
 from backend.app.security.retrieval_scope import RetrievalScope
-from backend.app.knowledge.chunk_repository import (
+from backend.app.knowledge.retrieval.chunk_repository import (
     ChunkRepository,
     StoredChunk,
     VectorSearchHit,
 )
-from backend.app.knowledge.keyword_repository import PgKeywordRepository, KeywordSearchHit
+from backend.app.knowledge.retrieval.keyword_repository import PgKeywordRepository, KeywordSearchHit
 
 
 class FakeEmbeddings(Embeddings):

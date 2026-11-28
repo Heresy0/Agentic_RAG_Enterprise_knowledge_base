@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from langchain_core.documents import Document
-from ..documents.policy_metadata import policy_label
-from .evidence_quality import evidence_role, prioritize_content
-from .context_selection import select_context_chunks, source_key
-from ..evaluation.trace import record_context_selection
-from .parent_context_selection import select_parent_context
+from ...documents.policy_metadata import policy_label
+from ..retrieval.evidence_quality import evidence_role, prioritize_content
+from .selection import select_context_chunks, source_key
+from ...evaluation.trace import record_context_selection
+from .parent_selection import select_parent_context
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,7 @@ class ContextBuilder:
     def build(
         self, documents: list[Document], *, question: str = "",
     ) -> BuiltContext:
-        from ..manufacturing.answer_context import attach_business_context
+        from ...manufacturing.answer_context import attach_business_context
         return attach_business_context(self._build_documents(documents, question=question), question=question)
 
     def _build_documents(

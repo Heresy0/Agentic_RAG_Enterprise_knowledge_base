@@ -8,10 +8,10 @@ from test_evidence_coordinator import setup as agent_setup, collect
 from test_evidence_feedback import setup as feedback_setup, execute as feedback
 from test_budgeted_parent_context import selector, parent, request, QUESTION
 from test_answer_service import make_document
-from backend.app.knowledge.answer_contract import direct_answer_errors
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.context_builder import ContextBuilder
-from backend.app.knowledge.output_contract import prepare_draft, validate_output, generation_schema
+from backend.app.knowledge.answer.contract import direct_answer_errors
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.context.builder import ContextBuilder
+from backend.app.knowledge.answer.output_contract import prepare_draft, validate_output, generation_schema
 from backend.app.knowledge.rag_budget import RagBudget, rag_budget_scope
 from backend.app.quality.eval_budget import EvaluationStopped
 from backend.app.security.authorization import AuthorizationDenied
@@ -77,7 +77,7 @@ def test_final_supplement_does_not_erase_original_missing_coverage():
 
 
 def test_ordinary_generation_contract_and_diagnostic_cleanup_are_unchanged():
-    from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft
+    from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft
     schema = generation_schema(ContextBuilder().build([]))
     assert schema is EvidenceFirstAnswerDraft
     assert "business_field" not in schema.model_json_schema()["$defs"]["AnswerClaim"]["properties"]
@@ -93,7 +93,7 @@ def test_ordinary_generation_contract_and_diagnostic_cleanup_are_unchanged():
 
 def test_shared_validation_does_not_promote_an_explicit_validator_rejection():
     from types import SimpleNamespace
-    from backend.app.knowledge.answer_validation import ValidationResult
+    from backend.app.knowledge.answer.validation import ValidationResult
     validator = SimpleNamespace(validate=lambda **_: ValidationResult(valid=False))
     context = ContextBuilder().build([])
     assert not validate_output(draft(indices=(1,)), validator=validator, context=context,
@@ -112,7 +112,7 @@ def test_manufacturing_request_cannot_downgrade_schema_with_an_empty_context():
 
 def test_schema_recovery_returns_a_prepared_draft_without_service_preparing_it_again(monkeypatch):
     from test_answer_service import build_service, answer, make_document, service_module
-    from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft
+    from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft
     service, *_ = build_service(monkeypatch, documents=[make_document('温度是80摄氏度。')],
                                 model_result=None)
     service._settings.rag_repair_enabled = True

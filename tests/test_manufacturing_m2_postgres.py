@@ -14,8 +14,8 @@ from sqlalchemy.orm import sessionmaker
 from manufacturing_m2_helpers import add_source, context, scopes, seed_catalog, reviewed_update
 from backend.app.api.document_review import update_manufacturing_metadata, update_publication, PublicationInput
 from backend.app.db.models import AuditEvent, KnowledgeBase, KnowledgeBaseUserGrant, KnowledgeDocument, Tenant, User
-from backend.app.knowledge.chunk_repository import ChunkRepository
-from backend.app.knowledge.keyword_repository import PgKeywordRepository
+from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
+from backend.app.knowledge.retrieval.keyword_repository import PgKeywordRepository
 from backend.app.manufacturing.applicability import ApplicabilityResolver
 from backend.app.manufacturing.metadata import MetadataInput, ManufacturingMetadata
 from backend.app.manufacturing.scope import ManufacturingScopeChanged

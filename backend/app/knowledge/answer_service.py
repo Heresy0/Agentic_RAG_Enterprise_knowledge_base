@@ -10,34 +10,34 @@ from langchain_core.messages import (
 from langchain_openai import ChatOpenAI
 from sqlalchemy.orm import Session
 
-from .answer_models import (
+from .answer.models import (
     AnswerDraft,
     GenerationAnswerDraft,
     AnswerResult,
     AnswerTimings,
     Citation,
 )
-from .answer_validation import AnswerValidator
-from .calculation_service import CalculationError, compute
+from .answer.validation import AnswerValidator
+from .answer.calculation_service import CalculationError, compute
 from ..config import Settings
 from ..model_usage import audited_scope, invoke_structured
-from .context_builder import (
+from .context.builder import (
     BuiltContext,
     ContextBuilder,
 )
-from .parent_context_selection import BudgetedParentSelector, parent_selection_scope
-from .prompts import ANSWER_SYSTEM_PROMPT
-from .answer_constraints import complete_cited_table_conditions, generation_constraints, temporal_evidence_context
-from .answer_completion import complete_answer
-from .answer_coverage import coverage_errors, coverage_snapshot, requirement_prompt
-from .answer_contract import answer_contract
-from .output_contract import live_generation_schema, prepare_draft, validate_output, with_manufacturing_rules
+from .context.parent_selection import BudgetedParentSelector, parent_selection_scope
+from .answer.prompts import ANSWER_SYSTEM_PROMPT
+from .answer.constraints import complete_cited_table_conditions, generation_constraints, temporal_evidence_context
+from .answer.completion import complete_answer
+from .answer.coverage import coverage_errors, coverage_snapshot, requirement_prompt
+from .answer.contract import answer_contract
+from .answer.output_contract import live_generation_schema, prepare_draft, validate_output, with_manufacturing_rules
 from .temporal import future_certainty_gap
 from .retrieval_service import RetrievalService
 from .evidence_coordinator import EvidenceCoordinator
-from .evidence_feedback import EvidenceFeedback
+from .answer.evidence_feedback import EvidenceFeedback
 from .query_planner import QueryPlanner, query_plan_scope
-from .answer_repair import AnswerRepair
+from .answer.repair import AnswerRepair
 from .rag_budget import RagBudget, rag_budget_scope, current_rag_budget
 from ..security.retrieval_scope import RetrievalScope
 from ..evaluation.trace import (record_context, record_documents, record_scope, record_calculations,

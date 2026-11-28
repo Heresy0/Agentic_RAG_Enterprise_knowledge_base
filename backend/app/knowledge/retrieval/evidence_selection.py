@@ -3,9 +3,9 @@ import re
 
 from langchain_core.documents import Document
 
-from ..documents.policy_metadata import extract_policy, parse_date, policy_label
+from ...documents.policy_metadata import extract_policy, parse_date, policy_label
 from .evidence_quality import evidence_role, prefer_content
-from .temporal import query_period
+from ..temporal import query_period
 from .evidence_expansion import (incident_identifiers, incident_source_matches,
                                  asks_incident_cause, incident_cause_quote)
 

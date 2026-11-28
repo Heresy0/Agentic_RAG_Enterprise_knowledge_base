@@ -274,7 +274,7 @@ def test_decision_model_usage_and_per_call_limits_are_recorded(monkeypatch):
 
 
 def test_supplement_has_room_under_existing_per_source_context_cap():
-    from backend.app.knowledge.context_builder import ContextBuilder
+    from backend.app.knowledge.context.builder import ContextBuilder
     scope, retrieval, _, _, coordinator = setup(
         initial=lambda s: [document(s,'已有说明',chunk=str(i)) for i in range(5)],
         neighbors=lambda s:[document(s,'补读发现的必要条件',chunk='new')],

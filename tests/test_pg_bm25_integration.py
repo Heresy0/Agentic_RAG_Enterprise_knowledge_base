@@ -14,9 +14,9 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from backend.app.db.models import DocumentChunk, KnowledgeBase, KnowledgeDocument, Tenant
-from backend.app.knowledge.keyword_repository import PgKeywordRepository, verify_keyword_index
+from backend.app.knowledge.retrieval.keyword_repository import PgKeywordRepository, verify_keyword_index
 from backend.app.knowledge.keyword_tokenizer import build_keyword_text
-from backend.app.knowledge.pg_bm25_retriever import PgBM25Retriever
+from backend.app.knowledge.retrieval.pg_bm25_retriever import PgBM25Retriever
 from backend.app.security.retrieval_scope import RetrievalScope
 
 pytestmark = pytest.mark.integration
@@ -107,7 +107,7 @@ def test_scope_and_ready_filter_apply_before_limit(bm25_session):
 
 
 def test_multi_kb_bm25_queries_isolate_ungranted_and_other_tenant_data(bm25_session):
-    from backend.app.knowledge.chunk_repository import ChunkRepository
+    from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
     first, tenant = _scope(bm25_session)
     second, _ = _scope(bm25_session, tenant=tenant)
     ungranted, _ = _scope(bm25_session, tenant=tenant)

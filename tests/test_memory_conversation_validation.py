@@ -1,7 +1,7 @@
 """Checks for the live evaluation harness, without external models or API calls."""
 from types import SimpleNamespace
 
-from backend.app.knowledge.conversation_memory import Item, MemoryState, Source, item_key
+from backend.app.knowledge.conversation.memory import Item, MemoryState, Source, item_key
 from scripts.run_memory_conversation_validation import check_turn, usage
 
 

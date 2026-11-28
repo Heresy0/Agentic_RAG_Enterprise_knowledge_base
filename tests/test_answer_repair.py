@@ -5,10 +5,10 @@ from langchain_core.messages import AIMessage
 
 from test_answer_service import TEST_SCOPE, make_document, build_service, answer, FakeStructuredLLM
 from backend.app.evaluation.trace import capture_trace
-from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft, GenerationAnswerDraft
-from backend.app.knowledge.answer_repair import AnswerRepair
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft, GenerationAnswerDraft
+from backend.app.knowledge.answer.repair import AnswerRepair
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.context.builder import ContextBuilder
 from backend.app.knowledge.rag_budget import RagBudget, rag_budget_scope
 from backend.app.model_usage import usage_context
 from backend.app.security.authorization import AuthorizationDenied
@@ -230,7 +230,7 @@ def decision_fixture():
         make_document('验收条件为温度不超过85摄氏度。', chunk_id='rule')])
     original = draft(text='实测温度是80摄氏度', indices=(1,))
     candidate = original.model_copy(deep=True)
-    from backend.app.knowledge.answer_models import AnswerClaim
+    from backend.app.knowledge.answer.models import AnswerClaim
     candidate.claims.insert(0, AnswerClaim(text='本批次满足验收条件，实测80摄氏度不超过85摄氏度',
                                           citations=['资料1','资料2']))
     candidate.coverage[0].claim_indices = [1,2]
