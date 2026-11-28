@@ -7,7 +7,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from .answer_models import EvidenceCoverage, GenerationAnswerDraft
+from .models import EvidenceCoverage, GenerationAnswerDraft
 from .condition_requirements import condition_requirements
 
 
@@ -37,7 +37,7 @@ def question_requirements(question: str, context=None) -> list[QuestionRequireme
         parts = parts[:7] + ["\n".join(parts[7:])]
     anchors = [QuestionRequirement(f"Q{index}", text) for index, text in enumerate(parts, 1)]
     # Planner suggestions remain visible, but never replace Q/E obligations.
-    from .query_planner import current_query_plan
+    from ..query_planner import current_query_plan
     plan = current_query_plan()
     planned = [QuestionRequirement(f"P{index}", row.question)
                for index, row in enumerate(plan.subquestions, 1)] if plan else []

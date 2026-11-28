@@ -2,7 +2,7 @@
 from typing import Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
-from ..knowledge.answer_models import AnswerClaim, ClaimKind, EvidenceFirstAnswerDraft
+from ..knowledge.answer.models import AnswerClaim, ClaimKind, EvidenceFirstAnswerDraft
 import json
 import re
 
@@ -86,7 +86,7 @@ def batch_start_projection(question, context, active):
     """Use verified fields for one simple entity-start question, including unknowns."""
     import re
     from .generation_selection import GroundedDraft
-    from ..knowledge.answer_coverage import requirement_prompt
+    from ..knowledge.answer.coverage import requirement_prompt
     record=active.context.record
     if (record.schema_version!='openmes-work-order-v1' or not active.facts_only or
             not re.search(r'实际.*开工|开工时间|开工日期|何时开工|几点.*开工',question) or
@@ -114,7 +114,7 @@ def execution_start_projection(question, context, active):
     """Project explicit ERP field lists or a simple start query from verified fields."""
     import re
     from .generation_selection import GroundedDraft
-    from ..knowledge.answer_coverage import requirement_prompt
+    from ..knowledge.answer.coverage import requirement_prompt
     from .answer_context import requested_execution_fields
     execution = getattr(active.context.record, 'execution', None)
     if execution is None or not active.facts_only:
@@ -156,7 +156,7 @@ def precision_projection(question, context):
     """Known date + known precision answers a clock question without inventing a time."""
     from .answer_context import current_manufacturing_context, precision_fact_question
     from .generation_selection import GroundedDraft
-    from ..knowledge.answer_coverage import requirement_prompt
+    from ..knowledge.answer.coverage import requirement_prompt
     active = current_manufacturing_context()
     if active is not None:
         projected = batch_start_projection(question, context, active)

@@ -33,7 +33,7 @@ from ..knowledge.rag import (
     split_file,
 )
 from ..security.retrieval_scope import RetrievalScope
-from ..knowledge.milvus_store import MilvusVectorStore, make_vector_records
+from ..knowledge.retrieval.milvus_store import MilvusVectorStore, make_vector_records
 from .vector_sync_service import enqueue_vector_delete
 
 

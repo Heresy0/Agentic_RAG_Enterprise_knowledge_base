@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.engine import make_url
 from types import SimpleNamespace
-from backend.app.knowledge.milvus_store import MilvusVectorStore, make_vector_records
+from backend.app.knowledge.retrieval.milvus_store import MilvusVectorStore, make_vector_records
 from sqlalchemy.orm import Session
 
 from backend.app.config import Settings, required_env, read_milvus_token_file
@@ -21,7 +21,7 @@ from backend.app.db.models import (
 from backend.app.security.retrieval_scope import (
     RetrievalScope,
 )
-from backend.app.knowledge.chunk_repository import (
+from backend.app.knowledge.retrieval.chunk_repository import (
     ChunkRepository,
 )
 from backend.app.indexing.document_indexing_service import (

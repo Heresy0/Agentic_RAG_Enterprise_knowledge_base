@@ -10,7 +10,7 @@ class FakeVectorStore:
 
     def upsert(self, records):
         if self.fail:
-            from backend.app.knowledge.milvus_store import VectorStoreUnavailable
+            from backend.app.knowledge.retrieval.milvus_store import VectorStoreUnavailable
             raise VectorStoreUnavailable("Milvus unavailable")
         self.records.update({row["id"]: deepcopy(row) for row in records})
 

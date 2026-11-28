@@ -17,8 +17,8 @@ from backend.app.documents.document_splitter import (
 from backend.app.documents.pdf_splitter import (
     ExtractedPage, collect_pdf_units, normalize_pdf_text, remove_repeated_marginalia, split_pdf,
 )
-from backend.app.knowledge.context_builder import ContextBuilder
-from backend.app.knowledge.evidence_quality import evidence_role
+from backend.app.knowledge.context.builder import ContextBuilder
+from backend.app.knowledge.retrieval.evidence_quality import evidence_role
 from backend.app.knowledge.rag import split_file
 
 

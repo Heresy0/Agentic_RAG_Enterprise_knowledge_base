@@ -5,9 +5,9 @@ import pytest
 from sqlalchemy.dialects import postgresql
 
 from backend.app.db.models import DocumentChunk, KnowledgeDocument
-from backend.app.knowledge.keyword_repository import PgKeywordRepository, KeywordSearchHit, verify_keyword_index
+from backend.app.knowledge.retrieval.keyword_repository import PgKeywordRepository, KeywordSearchHit, verify_keyword_index
 from backend.app.knowledge.keyword_tokenizer import build_keyword_text, tokenize_chinese
-from backend.app.knowledge.pg_bm25_retriever import PgBM25Retriever
+from backend.app.knowledge.retrieval.pg_bm25_retriever import PgBM25Retriever
 from backend.app.security.retrieval_scope import RetrievalScope
 
 

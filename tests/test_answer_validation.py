@@ -2,12 +2,12 @@ from dataclasses import replace
 
 import pytest
 
-from backend.app.knowledge.answer_models import (
+from backend.app.knowledge.answer.models import (
     AnswerClaim,
     AnswerDraft,
 )
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.context_builder import (
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.context.builder import (
     BuiltContext,
     ContextItem,
 )

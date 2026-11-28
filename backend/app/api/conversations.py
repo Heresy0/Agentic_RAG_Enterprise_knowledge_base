@@ -10,8 +10,8 @@ from ..db.quality_models import QARun
 
 from ..audit_service import AuditService
 from ..db.dependencies import get_database_session
-from ..knowledge.answer_models import AnswerResult
-from ..knowledge.conversations import ConversationBusy, ConversationNotFound, ConversationStore, invalidate_owned_context
+from ..knowledge.answer.models import AnswerResult
+from ..knowledge.conversation.store import ConversationBusy, ConversationNotFound, ConversationStore, invalidate_owned_context
 from ..security.authorization import AuthorizationDenied, AuthorizationService
 from ..security.dependencies import get_current_principal
 from ..security.principal import Principal

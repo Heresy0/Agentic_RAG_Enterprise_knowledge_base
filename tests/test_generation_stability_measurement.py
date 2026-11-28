@@ -13,7 +13,7 @@ def test_fixed_experiment_counts_every_attempt_and_never_retries(tmp_path, monke
     from openai import APIConnectionError
     import httpx
     import openai
-    from backend.app.knowledge import reranker
+    from backend.app.knowledge.retrieval import reranker
     from backend.app.model_usage import ModelCall
 
     entries = [dict(case_id=f'MFG-GOLD-{n:03}', kind='generation', request_sha256=str(n),

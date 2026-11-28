@@ -3,7 +3,7 @@ import pytest
 from pydantic import ValidationError
 
 from backend.app.evaluation.trace import capture_trace
-from backend.app.knowledge.answer_models import AnswerDraft, AnswerResult, GenerationAnswerDraft
+from backend.app.knowledge.answer.models import AnswerDraft, AnswerResult, GenerationAnswerDraft
 from test_answer_service import answer, build_service, make_document
 from test_rag_quality_fixes import schema_service
 

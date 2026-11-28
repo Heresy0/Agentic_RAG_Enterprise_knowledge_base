@@ -7,9 +7,9 @@ from pydantic import ValidationError
 from test_answer_service import build_service, make_document
 from test_answer_repair import draft, repair_service, execute
 from test_rag_quality_fixes import calc_draft
-from backend.app.knowledge.answer_repair import AnswerRepair
-from backend.app.knowledge.context_builder import ContextBuilder
-from backend.app.knowledge.output_contract import live_generation_schema
+from backend.app.knowledge.answer.repair import AnswerRepair
+from backend.app.knowledge.context.builder import ContextBuilder
+from backend.app.knowledge.answer.output_contract import live_generation_schema
 from backend.app.knowledge.rag_budget import RagBudget, rag_budget_scope
 
 

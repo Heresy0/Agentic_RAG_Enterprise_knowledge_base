@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.app.api import qa as qa_module
-from backend.app.knowledge.answer_models import (
+from backend.app.knowledge.answer.models import (
     AnswerResult,
     AnswerTimings,
     Citation,

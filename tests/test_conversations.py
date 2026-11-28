@@ -16,9 +16,9 @@ from backend.app.db.base import Base
 from backend.app.db.conversation_models import Conversation, ConversationTurn
 from backend.app.db.dependencies import get_database_session
 from backend.app.db.models import KnowledgeBase, Tenant, User
-from backend.app.knowledge.answer_models import AnswerResult
-from backend.app.knowledge.conversation_service import ConversationAnswerService, ConversationResolver, ResolvedQuestion
-from backend.app.knowledge.conversations import ConversationBusy, ConversationNotFound, ConversationStore, HISTORY_TURNS
+from backend.app.knowledge.answer.models import AnswerResult
+from backend.app.knowledge.conversation.service import ConversationAnswerService, ConversationResolver, ResolvedQuestion
+from backend.app.knowledge.conversation.store import ConversationBusy, ConversationNotFound, ConversationStore, HISTORY_TURNS
 from backend.app.security.dependencies import get_current_principal
 from backend.app.security.principal import Principal
 from backend.app.security.retrieval_scope import RetrievalScope
@@ -102,8 +102,8 @@ def local_evaluation_fixture(data, monkeypatch):
     from langchain_core.documents import Document
     from backend.app.evaluation import conversation_runner as runner
     from backend.app.evaluation.trace import record_scope, record_documents, record_context
-    from backend.app.knowledge.context_builder import ContextBuilder
-    from backend.app.knowledge.answer_models import Citation
+    from backend.app.knowledge.context.builder import ContextBuilder
+    from backend.app.knowledge.answer.models import Citation
     monkeypatch.setenv('LOCAL_TEST_TOKEN', 'a.b.c')
     monkeypatch.setattr(runner, 'Settings', lambda: SimpleNamespace(database_url='sqlite://'))
     monkeypatch.setattr(runner, 'create_database_engine', lambda _: data.engine)
@@ -282,7 +282,7 @@ def test_resolver_bounds_untrusted_context_and_skips_llm_on_first_turn(monkeypat
         def invoke(self, messages):
             calls.append(messages)
             return ResolvedQuestion(question="访问令牌过期后如何处理？")
-    monkeypatch.setattr("backend.app.knowledge.conversation_service.ChatOpenAI", lambda **_: Model())
+    monkeypatch.setattr("backend.app.knowledge.conversation.service.ChatOpenAI", lambda **_: Model())
     resolver = ConversationResolver(SimpleNamespace(chat_model="fake", chat_base_url="http://unused", chat_api_key="fake"))
     assert resolver.resolve("令牌有效期？", []) == "令牌有效期？"
     assert calls == []

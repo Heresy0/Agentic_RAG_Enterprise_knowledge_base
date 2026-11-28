@@ -2,7 +2,7 @@ import json
 import sys
 from types import SimpleNamespace
 
-from backend.app.knowledge.answer_repair import AnswerRepair
+from backend.app.knowledge.answer.repair import AnswerRepair
 from backend.app.knowledge.query_planner import QueryPlan, QueryPlanner
 from scripts import verify_rag_routes
 

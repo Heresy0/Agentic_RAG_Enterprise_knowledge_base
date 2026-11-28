@@ -6,8 +6,8 @@ from starlette.concurrency import run_in_threadpool
 from anyio import from_thread
 
 from ..integrations.mes import MESContextChanged, MESError
-from ..knowledge.answer_models import AnswerResult
-from ..knowledge.conversations import HISTORY_TURNS
+from ..knowledge.answer.models import AnswerResult
+from ..knowledge.conversation.store import HISTORY_TURNS
 from ..security.authorization import AuthorizationService, AuthorizationDenied
 from .access import WorkOrderAccessService
 from .answer_context import (ManufacturingAnswerContext, facts_only_question, comparison_question,

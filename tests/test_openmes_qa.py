@@ -11,7 +11,7 @@ from backend.app.db.business_models import ConversationBusinessBinding,BusinessS
 from backend.app.manufacturing.batch_qa_contracts import BatchWorkOrderRecord
 from backend.app.manufacturing.execution_contracts import ManufacturingExecutionQuestion,context_from_payload,selection_kwargs
 from backend.app.manufacturing.answer_context import verified_business_citations
-from backend.app.knowledge.answer_models import AnswerResult
+from backend.app.knowledge.answer.models import AnswerResult
 from backend.app.integrations.mes import MESError
 
 

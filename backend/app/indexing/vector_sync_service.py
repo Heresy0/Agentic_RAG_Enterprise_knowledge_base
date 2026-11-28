@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from ..db.models import DocumentChunk, VectorSyncJob, Tenant
 from ..security.retrieval_scope import RetrievalScope
-from ..knowledge.milvus_store import vector_record_id
+from ..knowledge.retrieval.milvus_store import vector_record_id
 
 logger = logging.getLogger(__name__)
 

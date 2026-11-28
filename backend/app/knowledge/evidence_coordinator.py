@@ -20,8 +20,8 @@ from ..model_usage import current_usage_context, invoke_structured
 from ..security.authorization import AuthorizationDenied, AuthorizationService
 from ..security.principal import Principal
 from .generation_errors import RECOVERABLE_GENERATION_ERRORS
-from .milvus_store import VectorStoreUnavailable
-from .evidence_selection import select_evidence
+from .retrieval.milvus_store import VectorStoreUnavailable
+from .retrieval.evidence_selection import select_evidence
 from .request_budget import evidence_deadline
 from .rag_budget import current_rag_budget, RagBudgetExceeded
 

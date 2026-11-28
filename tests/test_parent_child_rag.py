@@ -8,9 +8,9 @@ from fake_vector_store import FakeVectorStore
 from backend.app.db.models import DocumentChunk, DocumentParent, KnowledgeDocument, KnowledgeBaseUserGrant
 from backend.app.documents.parent_chunks import build_parent_records, publish_parents, body_text
 from backend.app.indexing.document_indexing_service import DocumentIndexingService
-from backend.app.knowledge.chunk_repository import ChunkRepository
-from backend.app.knowledge.context_builder import ContextBuilder
-from backend.app.knowledge.milvus_retriever import stored_chunk_to_document
+from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
+from backend.app.knowledge.context.builder import ContextBuilder
+from backend.app.knowledge.retrieval.milvus_retriever import stored_chunk_to_document
 from backend.app.security.retrieval_scope import RetrievalScope
 from backend.app.security.principal import Principal
 from backend.app.api.knowledge_bases import preview_citation

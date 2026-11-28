@@ -12,10 +12,10 @@ from langchain_core.documents import Document
 
 from backend.app.config import Settings
 from backend.app.evaluation.trace import capture_trace
-from backend.app.knowledge.answer_models import GenerationAnswerDraft
-from backend.app.knowledge.answer_repair import AnswerRepair
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.answer.models import GenerationAnswerDraft
+from backend.app.knowledge.answer.repair import AnswerRepair
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.context.builder import ContextBuilder
 from backend.app.knowledge.query_planner import QueryPlanner
 from backend.app.knowledge.rag_budget import RagBudget, rag_budget_scope
 from backend.app.model_usage import summarize_usage, usage_context

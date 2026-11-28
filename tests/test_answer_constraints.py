@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
-from backend.app.knowledge.answer_constraints import complete_cited_table_conditions, generation_constraints, temporal_evidence_context
-from backend.app.knowledge.answer_models import AnswerClaim, AnswerDraft
+from backend.app.knowledge.answer.constraints import complete_cited_table_conditions, generation_constraints, temporal_evidence_context
+from backend.app.knowledge.answer.models import AnswerClaim, AnswerDraft
 
 TABLE = '''级别|定义|验收处理
 D1阻断|越权、数据错误或核心流程不能完成|不得进入正式验收

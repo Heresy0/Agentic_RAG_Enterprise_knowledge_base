@@ -312,7 +312,7 @@ def run() -> None:
                 ),
             )
 
-            from backend.app.knowledge.milvus_store import MilvusVectorStore
+            from backend.app.knowledge.retrieval.milvus_store import MilvusVectorStore
             vector_store = MilvusVectorStore(settings)
             vector_store.verify()
             indexing_service = DocumentIndexingService(

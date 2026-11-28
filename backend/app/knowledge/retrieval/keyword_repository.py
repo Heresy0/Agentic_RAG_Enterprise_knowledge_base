@@ -4,10 +4,10 @@ from dataclasses import dataclass
 from sqlalchemy import Engine, and_, bindparam, func, select, text
 from sqlalchemy.orm import Session
 
-from ..db.models import DocumentChunk, KnowledgeDocument
-from ..documents.publication import published_predicate
-from ..security.retrieval_scope import RetrievalScope
-from .keyword_tokenizer import build_keyword_text
+from ...db.models import DocumentChunk, KnowledgeDocument
+from ...documents.publication import published_predicate
+from ...security.retrieval_scope import RetrievalScope
+from ..keyword_tokenizer import build_keyword_text
 from .chunk_repository import ChunkRepository, StoredChunk
 
 KEYWORD_INDEX_NAME = "ix_document_chunks_keyword_bm25"

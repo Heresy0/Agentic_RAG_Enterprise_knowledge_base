@@ -11,11 +11,11 @@ from test_conversations import data, client, Answer, Resolver, result
 from backend.app.db.conversation_models import Conversation
 from backend.app.db.models import KnowledgeBase, User
 from backend.app.evaluation.trace import capture_trace
-from backend.app.knowledge.conversation_memory import (
+from backend.app.knowledge.conversation.memory import (
     MAX_BYTES, MemoryResolution, Proposal, clarification_reason, empty_state, encoded, item_key, merge,
 )
-from backend.app.knowledge.conversation_service import ConversationAnswerService, ConversationResolver
-from backend.app.knowledge.conversations import ConversationBusy, ConversationStore
+from backend.app.knowledge.conversation.service import ConversationAnswerService, ConversationResolver
+from backend.app.knowledge.conversation.store import ConversationBusy, ConversationStore
 from backend.app.security.authorization import AuthorizationDenied
 from backend.app.security.retrieval_scope import RetrievalScope
 
@@ -414,7 +414,7 @@ def test_single_rewrite_call_has_bounded_raw_user_sources_and_no_assistant_evide
         def invoke(self, messages):
             calls.append(messages)
             return MemoryResolution(question='青屿要求？')
-    monkeypatch.setattr('backend.app.knowledge.conversation_service.ChatOpenAI', lambda **_: Model())
+    monkeypatch.setattr('backend.app.knowledge.conversation.service.ChatOpenAI', lambda **_: Model())
     settings = SimpleNamespace(chat_model='fake', chat_base_url='http://unused', chat_api_key='fake', conversation_memory_enabled=True)
     resolver = ConversationResolver(settings)
     cid = seed(data)

@@ -11,8 +11,8 @@ from test_document_upload_api import api_context
 from test_manufacturing_applicability import catalog
 from test_manufacturing_m3_api import harness, ask
 from test_manufacturing_m3_validation import evidence
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.context.builder import ContextBuilder
 from backend.app.manufacturing.answer_context import FIELD_LABELS, manufacturing_answer_context
 from backend.app.manufacturing.generation_models import (
     BusinessField, ManufacturingClaim, ManufacturingGenerationDraft, compile_applicability_bindings,
@@ -163,7 +163,7 @@ def test_http_legacy_exact_field_response_remains_compatible(harness, monkeypatc
 def test_additional_generation_paths_compile_field_selectors(catalog, monkeypatch, stage):
     from test_answer_service import build_service
     from backend.app.knowledge.rag_budget import RagBudget, rag_budget_scope
-    from backend.app.knowledge.answer_repair import AnswerRepair
+    from backend.app.knowledge.answer.repair import AnswerRepair
     active, _, _ = evidence(catalog)
     service, *_ = build_service(monkeypatch, model_result={})
     service._settings.rag_repair_enabled = True
@@ -204,7 +204,7 @@ def test_http_schema_recovery_compiles_selected_field(harness, monkeypatch):
         raise OutputParserException("synthetic malformed draft")
     monkeypatch.setattr(h.answer, "_generate_draft", invalid)
     def recovered(**kwargs):
-        from backend.app.knowledge.output_contract import live_generation_schema, prepare_draft
+        from backend.app.knowledge.answer.output_contract import live_generation_schema, prepare_draft
         context = kwargs['context']
         value = draft_for(dict(claim_kind='business_fact', business_field='actual_started_at')).model_dump()
         value['claims'] = [dict(source=next(item.citation_id for item in context.business_items
@@ -239,7 +239,7 @@ def test_http_contradictory_refusal_with_empty_field_text_does_not_raise_503(har
 
 
 def test_final_validation_preserves_coverage_errors_without_retyping_selectors(catalog):
-    from backend.app.knowledge.output_contract import validate_output
+    from backend.app.knowledge.answer.output_contract import validate_output
     active, _, _ = evidence(catalog)
     with manufacturing_answer_context(replace(active, facts_only=True)):
         built = ContextBuilder().build([])

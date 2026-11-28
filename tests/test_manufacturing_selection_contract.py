@@ -11,13 +11,13 @@ from test_manufacturing_m3_validation import evidence
 from test_manufacturing_source_units import built_source, TABLE
 from test_manufacturing_m3_api import harness, ask
 from fastapi.testclient import TestClient
-from backend.app.knowledge.context_builder import ContextBuilder
-from backend.app.knowledge.output_contract import live_generation_schema, prepare_draft
+from backend.app.knowledge.context.builder import ContextBuilder
+from backend.app.knowledge.answer.output_contract import live_generation_schema, prepare_draft
 from backend.app.manufacturing.generation_selection import GroundedDraft
 from scripts.manufacturing_legacy_drafts import selection_schema, prepare_legacy_draft
-from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft
+from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.answer_validation import AnswerValidator
+from backend.app.knowledge.answer.validation import AnswerValidator
 from backend.app.manufacturing.answer_context import manufacturing_answer_context
 
 
@@ -119,7 +119,7 @@ def test_ordinary_schema_and_prompt_remain_separate(catalog):
     with manufacturing_answer_context(replace(active, facts_only=True)):
         context = ContextBuilder().build([])
         messages = AnswerService._generation_messages(None, "工单编号？", context)
-        from backend.app.knowledge.prompts import ANSWER_SYSTEM_PROMPT
+        from backend.app.knowledge.answer.prompts import ANSWER_SYSTEM_PROMPT
         assert not messages[0].content.startswith(ANSWER_SYSTEM_PROMPT)
         assert '业务字段使用source选择' in messages[0].content
         fact = live_generation_schema(context).model_json_schema()['$defs']['VerifiedAnswerSource']
@@ -129,7 +129,7 @@ def test_ordinary_schema_and_prompt_remain_separate(catalog):
 @pytest.mark.parametrize("stage", ["generation", "regeneration", "schema_recovery"])
 def test_live_model_paths_use_grounded_schema_and_compile(catalog, monkeypatch, stage):
     from test_answer_service import build_service
-    from backend.app.knowledge.answer_repair import AnswerRepair
+    from backend.app.knowledge.answer.repair import AnswerRepair
     from backend.app.knowledge.rag_budget import RagBudget, rag_budget_scope
     from backend.app.manufacturing.generation_selection import GroundedDraft, LiveAnswerPlan
 
@@ -240,7 +240,7 @@ def test_http_grounded_output_retains_three_source_checks(harness, monkeypatch):
 @pytest.mark.parametrize("outcome,status", [("ok", 200), ("revoked", 403), ("source_changed", 409)])
 def test_field_only_binding_repair_refresh_keeps_scope_and_security(harness, monkeypatch, outcome, status):
     from test_answer_service import make_document
-    from backend.app.knowledge.answer_repair import AnswerRepair
+    from backend.app.knowledge.answer.repair import AnswerRepair
     from backend.app.security.authorization import AuthorizationDenied
     from backend.app.db.quality_models import QARun
     from sqlalchemy import select
@@ -289,7 +289,7 @@ def test_field_only_binding_repair_refresh_keeps_scope_and_security(harness, mon
 
 
 def test_grounded_repair_prompt_does_not_reintroduce_legacy_selectors(catalog):
-    from backend.app.knowledge.output_contract import with_manufacturing_rules
+    from backend.app.knowledge.answer.output_contract import with_manufacturing_rules
     active, context, citation = built_source(catalog, "开工记录不等于检验合格，仍须质量签署。")
     with manufacturing_answer_context(active):
         draft = prepare_draft(grounded_payload("仍须质量签署。", citation), context)
@@ -309,7 +309,7 @@ def test_grounded_live_schema_only_exposes_current_citation_pool(catalog, citati
 @pytest.mark.parametrize("text,supported", [("温度应为85摄氏度。", True), ("部件编号为PART-Z91。", True),
                                             ("部件编号为PART-Z92。", False), ("温度应为86摄氏度。", False)])
 def test_grounded_binding_repair_eligibility_keeps_type_and_authorized_pool(catalog, text, supported):
-    from backend.app.knowledge.answer_repair import numeric_binding_supported
+    from backend.app.knowledge.answer.repair import numeric_binding_supported
     active, context, citation = built_source(catalog, "温度应为80摄氏度。")
     second = replace(context.items[0], citation_id="资料9", content="温度应为85摄氏度。部件编号为PART-Z91。")
     context = replace(context, items=[*context.items, second])
@@ -326,7 +326,7 @@ def test_grounded_binding_repair_eligibility_keeps_type_and_authorized_pool(cata
 
 
 def test_grounded_repair_restores_exact_server_applicability_without_duplicate(catalog):
-    from backend.app.knowledge.answer_repair import preserves_facts
+    from backend.app.knowledge.answer.repair import preserves_facts
     active, rows, _ = evidence(catalog)
     with manufacturing_answer_context(active):
         context = ContextBuilder().build(rows)
@@ -340,7 +340,7 @@ def test_grounded_repair_restores_exact_server_applicability_without_duplicate(c
         assert repaired.claims[-1].claim_kind == "applicability"
         assert preserves_facts(original, repaired)
         assert repaired.claims[-1].citations == original.claims[-1].citations
-        from backend.app.knowledge.answer_repair import preserves_decision_addition
+        from backend.app.knowledge.answer.repair import preserves_decision_addition
         from backend.app.manufacturing.generation_selection import GroundedClaim
         verdict = repaired.model_copy(deep=True)
         verdict.claims.insert(0, GroundedClaim(text="应按当前适用版本作业。", citations=[context.items[0].citation_id]))

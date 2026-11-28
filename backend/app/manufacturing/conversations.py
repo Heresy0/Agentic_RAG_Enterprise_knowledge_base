@@ -2,7 +2,7 @@
 from sqlalchemy import select
 
 from ..db.business_models import ConversationBusinessBinding
-from ..knowledge.conversations import ConversationStore, ConversationNotFound
+from ..knowledge.conversation.store import ConversationStore, ConversationNotFound
 from ..integrations.mes import MESError, MESContextChanged
 from .history_access import invalidate_binding, invalidate_revoked_conversations
 from .execution_contracts import selection_kwargs

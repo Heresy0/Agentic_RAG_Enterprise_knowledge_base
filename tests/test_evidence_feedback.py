@@ -6,10 +6,10 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from test_answer_service import TEST_SCOPE, make_document, build_service, answer, FakeStructuredLLM
 from backend.app.evaluation.trace import capture_trace, record_documents, record_scope
-from backend.app.knowledge.answer_models import GenerationAnswerDraft
-from backend.app.knowledge.evidence_feedback import EvidenceFeedback
+from backend.app.knowledge.answer.models import GenerationAnswerDraft
+from backend.app.knowledge.answer.evidence_feedback import EvidenceFeedback
 from backend.app.knowledge.rag_budget import current_rag_budget
-from backend.app.knowledge.evidence_selection import select_evidence
+from backend.app.knowledge.retrieval.evidence_selection import select_evidence
 from backend.app.security.authorization import AuthorizationDenied
 
 QUESTION = "甲工艺与乙工艺的温度分别是多少？"
@@ -308,7 +308,7 @@ def test_unused_blank_quote_does_not_turn_conflict_into_retrieval(monkeypatch):
 
 
 def test_empty_answered_row_in_overall_refusal_is_withheld_only_for_feedback(monkeypatch):
-    from backend.app.knowledge.answer_models import AnswerCoverage
+    from backend.app.knowledge.answer.models import AnswerCoverage
     initial = missing()
     initial.coverage.insert(0, AnswerCoverage(requirement_id='Q1', aspect='甲工艺温度', status='answered',
         claim_indices=[], missing_information=None))
@@ -322,7 +322,7 @@ def test_empty_answered_row_in_overall_refusal_is_withheld_only_for_feedback(mon
 
 
 def test_nonexistent_claim_binding_is_not_normalized_to_enable_retrieval(monkeypatch):
-    from backend.app.knowledge.answer_models import AnswerCoverage
+    from backend.app.knowledge.answer.models import AnswerCoverage
     initial = missing()
     initial.coverage.insert(0, AnswerCoverage(requirement_id='Q1', aspect='甲工艺温度', status='answered',
         claim_indices=[1], missing_information=None))
@@ -341,7 +341,7 @@ def test_normalization_cannot_invent_an_insufficient_requirement(monkeypatch):
 
 
 def test_verified_partial_claim_in_overall_refusal_is_never_reused(monkeypatch):
-    from backend.app.knowledge.answer_models import AnswerClaim, AnswerCoverage
+    from backend.app.knowledge.answer.models import AnswerClaim, AnswerCoverage
     initial = missing()
     initial.claims = [AnswerClaim(text='甲工艺温度是80摄氏度', citations=['资料1'])]
     initial.coverage.insert(0, AnswerCoverage(requirement_id='Q1', aspect='甲工艺温度', status='answered',
@@ -355,7 +355,7 @@ def test_verified_partial_claim_in_overall_refusal_is_never_reused(monkeypatch):
 
 
 def test_unsupported_partial_claim_cannot_be_discarded_to_start_feedback(monkeypatch):
-    from backend.app.knowledge.answer_models import AnswerClaim, AnswerCoverage
+    from backend.app.knowledge.answer.models import AnswerClaim, AnswerCoverage
     initial = missing()
     initial.claims = [AnswerClaim(text='甲工艺温度是95摄氏度', citations=['资料1'])]
     initial.coverage.insert(0, AnswerCoverage(requirement_id='Q1', aspect='甲工艺温度', status='answered',

@@ -342,6 +342,12 @@ Agent 可决定补查或读取相邻原文。生成后的覆盖记录与引用�
 │   ├── manufacturing/        # 工单上下文、适用性、步骤映射及会话绑定
 │   ├── integrations/        # ERP/MES只读客户端与来源契约
 │   ├── knowledge/           # 共享检索、上下文、问答和受限修复
+│   │   ├── answer_service.py     # 问答编排入口
+│   │   ├── retrieval_service.py  # 检索编排入口
+│   │   ├── retrieval/          # 向量、BM25、融合、重排与证据筛选
+│   │   ├── context/            # 分块配额、父块章节与上下文构建
+│   │   ├── answer/             # 草稿、提示、校验、修复与生成后补查
+│   │   └── conversation/       # 会话状态、追问改写与记忆
 │   └── quality/             # 反馈审核、样本冻结及预算Worker
 ├── services/                # 模拟MES、ERPNext及OpenMES独立适配服务
 ├── deploy/                  # ERPNext/OpenMES独立部署及适配器配置

@@ -6,10 +6,10 @@ from fastapi import FastAPI
 
 from .config import Settings
 from .knowledge.retrieval_service import RetrievalService
-from .knowledge.keyword_repository import verify_keyword_index
-from .knowledge.milvus_store import MilvusVectorStore
+from .knowledge.retrieval.keyword_repository import verify_keyword_index
+from .knowledge.retrieval.milvus_store import MilvusVectorStore
 from .knowledge.answer_service import AnswerService
-from .knowledge.conversation_service import ConversationAnswerService, ConversationResolver
+from .knowledge.conversation.service import ConversationAnswerService, ConversationResolver
 from .api.conversations import router as conversations_router
 from .api.qa import router as qa_router
 from .api.system import router as system_router

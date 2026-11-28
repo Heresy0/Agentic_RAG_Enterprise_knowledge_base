@@ -10,9 +10,9 @@ from test_agentic_rag_integration import scenario, LocalEmbeddings
 from test_milvus_integration import postgres_session, vector_store
 from backend.app.db.models import KnowledgeDocument, DocumentChunk, KnowledgeBaseUserGrant
 from backend.app.evaluation.trace import capture_trace
-from backend.app.knowledge.answer_models import GenerationAnswerDraft
+from backend.app.knowledge.answer.models import GenerationAnswerDraft
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.milvus_store import make_vector_records
+from backend.app.knowledge.retrieval.milvus_store import make_vector_records
 from backend.app.model_usage import usage_context
 from backend.app.security.authorization import AuthorizationDenied
 
@@ -128,7 +128,7 @@ def test_deleted_evidence_during_regeneration_keeps_refusal(feedback_scenario, m
 
 
 def test_refusal_coverage_normalization_does_not_relax_real_final_checks(feedback_scenario, monkeypatch):
-    from backend.app.knowledge.answer_models import AnswerCoverage
+    from backend.app.knowledge.answer.models import AnswerCoverage
     first = feedback_scenario[-1]
     first.coverage.insert(0, AnswerCoverage(requirement_id='Q1', aspect='alpha workflow', status='answered',
                                            claim_indices=[], missing_information=None))
@@ -141,7 +141,7 @@ def test_refusal_coverage_normalization_does_not_relax_real_final_checks(feedbac
 
 @pytest.mark.parametrize('unsupported', [False, True])
 def test_partial_refusal_claims_require_real_evidence_before_feedback(feedback_scenario, monkeypatch, unsupported):
-    from backend.app.knowledge.answer_models import AnswerCoverage, AnswerClaim
+    from backend.app.knowledge.answer.models import AnswerCoverage, AnswerClaim
     first = feedback_scenario[-1]
     first.claims = [AnswerClaim(text='alpha workflow approved evidence' if not unsupported else 'alpha耗时95分钟',
                                citations=['资料1'])]

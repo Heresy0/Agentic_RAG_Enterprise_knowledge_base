@@ -115,10 +115,10 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
     from ..db.models import DocumentChunk, KnowledgeDocument, EMBEDDING_DIMENSION
     from ..db.session import create_database_engine, create_session_factory
     from ..knowledge.answer_service import AnswerService
-    from ..knowledge.context_builder import ContextBuilder
+    from ..knowledge.context.builder import ContextBuilder
     from ..knowledge.retrieval_service import RetrievalService
     from ..security.authorization import AuthorizationService
-    from ..knowledge.milvus_store import MilvusVectorStore
+    from ..knowledge.retrieval.milvus_store import MilvusVectorStore
     settings = Settings()
     vector_store = MilvusVectorStore(settings)
     kb_map = {group: UUID(value) for group, value in config["knowledge_bases"].items()}
@@ -171,7 +171,7 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
             if cases:
                 retrieval = RetrievalService(settings)
                 answer = AnswerService(settings=settings, retrieval_service=retrieval) if include_answer else None
-                from ..knowledge.parent_context_selection import BudgetedParentSelector, parent_selection_scope
+                from ..knowledge.context.parent_selection import BudgetedParentSelector, parent_selection_scope
                 from ..knowledge.rag_budget import RagBudget, rag_budget_scope
                 builder = ContextBuilder(parent_selector=BudgetedParentSelector(settings))
                 for case in cases:

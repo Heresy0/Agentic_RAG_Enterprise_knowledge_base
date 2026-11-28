@@ -11,7 +11,7 @@ from pydantic import Field
 
 from .reranker import BaseReranker, RerankError
 from .evidence_selection import render_for_rerank
-from ..evaluation.trace import record_documents
+from ...evaluation.trace import record_documents
 
 
 logger = logging.getLogger(__name__)

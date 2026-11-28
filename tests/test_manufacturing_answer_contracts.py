@@ -18,9 +18,9 @@ from backend.app.manufacturing.answer_context import (ManufacturingAnswerContext
 from backend.app.manufacturing.generation_models import (ExecutionManufacturingGenerationDraft,
     compile_applicability_bindings, precision_projection)
 from backend.app.manufacturing.source_statements import execution_boundary_verdict
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.context.builder import ContextBuilder
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.answer_validation import AnswerValidator
+from backend.app.knowledge.answer.validation import AnswerValidator
 
 
 @pytest.fixture
@@ -226,7 +226,7 @@ def test_selected_card_boundary_uses_complete_and_rule_not_status(catalog,execut
     (AND_RULE.replace('质量人员完成签署','计划质量人员完成签署'),False),
     (RULE+'特殊批次无需检验。',False), ('只有开工登记，无检验或签署规则。',False)])
 def test_grounded_boundary_derives_from_cited_complete_rule(catalog,execution_active,rule,supported):
-    from backend.app.knowledge.answer_models import AnswerDraft
+    from backend.app.knowledge.answer.models import AnswerDraft
     from backend.app.manufacturing.generation_selection import GroundedDraft
     active,built,citation = built_source(catalog,rule)
     active=replace(active,context=execution_active.context)

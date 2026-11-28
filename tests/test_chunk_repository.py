@@ -13,7 +13,7 @@ from backend.app.db.models import (
 from backend.app.security.retrieval_scope import (
     RetrievalScope,
 )
-from backend.app.knowledge.chunk_repository import (
+from backend.app.knowledge.retrieval.chunk_repository import (
     ChunkRepository,
 )
 

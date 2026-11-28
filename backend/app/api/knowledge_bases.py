@@ -71,7 +71,7 @@ from ..documents.document_deletion_service import (
     DocumentDeletionService,
     DocumentNotFoundError,
 )
-from ..knowledge.chunk_repository import ChunkRepository
+from ..knowledge.retrieval.chunk_repository import ChunkRepository
 from ..documents.publication import publication, published_predicate
 
 

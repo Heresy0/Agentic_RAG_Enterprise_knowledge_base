@@ -48,8 +48,8 @@ def main(argv=None):
     from backend.app.evaluation.reporting import quality_layers, write_report
     from backend.app.evaluation.trace import capture_trace
     from backend.app.knowledge.answer_service import AnswerService
-    from backend.app.knowledge.context_builder import ContextBuilder
-    from backend.app.knowledge.parent_context_selection import BudgetedParentSelector, POLICY_VERSION
+    from backend.app.knowledge.context.builder import ContextBuilder
+    from backend.app.knowledge.context.parent_selection import BudgetedParentSelector, POLICY_VERSION
     from backend.app.knowledge.retrieval_service import RetrievalService
     from backend.app.model_usage import usage_context, parse_prices
     from backend.app.security.authorization import AuthorizationService

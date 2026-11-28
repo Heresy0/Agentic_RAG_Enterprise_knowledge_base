@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from pydantic.json_schema import SkipJsonSchema
 
-from ..knowledge.answer_models import AnswerClaim, EvidenceFirstAnswerDraft
+from ..knowledge.answer.models import AnswerClaim, EvidenceFirstAnswerDraft
 
 
 class SourceSelection(BaseModel):
@@ -57,7 +57,7 @@ def lower_answer_plan(plan, context):
 
 
 def grounded_schema(context, *, claim=False):
-    from ..knowledge.output_contract import reference_schema
+    from ..knowledge.answer.output_contract import reference_schema
     return reference_schema(context, claim_type=GroundedClaim, draft_type=GroundedDraft, claim=claim)
 
 

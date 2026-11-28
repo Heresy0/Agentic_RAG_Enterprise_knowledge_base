@@ -12,6 +12,7 @@ from ..db.conversation_models import ConversationTurn
 from ..db.models import KnowledgeDocument
 from ..db.quality_models import QARun, QARunScope, QAFeedback
 from ..db.business_models import QARunBusinessScope
+from ..knowledge.answer import prompts
 from ..security.authorization import AuthorizationService
 
 
@@ -27,7 +28,7 @@ def pipeline_fingerprint():
         digest.update(path.relative_to(root).as_posix().encode())
         digest.update(b"\0")
         digest.update(path.read_bytes())
-    return dict(code_sha256=digest.hexdigest(), prompts_sha256=hashlib.sha256((root / "knowledge/prompts.py").read_bytes()).hexdigest())
+    return dict(code_sha256=digest.hexdigest(), prompts_sha256=hashlib.sha256(Path(prompts.__file__).read_bytes()).hexdigest())
 
 
 def save_run(session, *, run_id, request_id, principal, scope, question, result, capture, settings, conversation_id=None, model_usage=(), manufacturing=None):
