@@ -76,7 +76,7 @@ def _periods(text):
 
 
 def query_period(question, today=None):
-    # Remove reference dates only when another explicit business time exists.
+    # 仅当问题还有其他明确的业务时间时，才从判断依据中排除引用日期。
     business = _REFERENCE.sub('', question)
     # 有未能消歧的省略年份月份时，不缩小历史比较的证据范围。
     if _SHORT_MONTH.search(expand_omitted_years(business)):
@@ -85,7 +85,7 @@ def query_period(question, today=None):
     if len(periods) == 1:
         return next(iter(periods))
     if len(periods) > 1:
-        return None  # Preserve evidence for comparisons/ambiguous ranges.
+        return None  # 比较或时间范围有歧义时保留原证据范围。
     periods = _periods(question)
     if len(periods) == 1:
         return next(iter(periods))
@@ -101,7 +101,7 @@ def clean_followup_time(current_question, rewritten):
         return rewritten
     if _periods(current_question).issubset(_periods(_REFERENCE.sub('', rewritten))):
         return _REFERENCE.sub('', rewritten).lstrip('，,；; ：:')
-    return rewritten  # Do not guess when the model dropped/changed business time.
+    return rewritten  # 模型遗漏或改动业务时间时保留原改写，避免猜测。
 
 
 def future_certainty_gap(question, items, today=None):
@@ -115,8 +115,8 @@ def future_certainty_gap(question, items, today=None):
         start, end = parse_date(policy.get('effective_from')), parse_date(policy.get('effective_to'))
         if policy.get('business_status') in ('草案', '已废止', '废止'):
             continue
-        # A review date is deliberately not an end date. Require an explicit
-        # covering period or an already published future-effective policy.
+        # 复核日期不作为失效日期。认定未来规则时，证据需明确覆盖所问时段，
+        # 或提供已发布且将在未来生效的规则。
         if start and start <= period[0] and (end and end >= period[1] or start > reference and end is None):
             return False
     return True

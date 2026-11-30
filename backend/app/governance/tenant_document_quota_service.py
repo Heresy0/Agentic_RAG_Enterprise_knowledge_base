@@ -65,6 +65,7 @@ class TenantDocumentQuotaService:
             raise TenantNotFoundError("租户不存在。")
         return tenant
 
+    # 汇总文档记录、已登记的文件体积和未释放的候选文件预留，供上传时检查新增占用。
     def snapshot(
         self,
         *,
@@ -89,6 +90,7 @@ class TenantDocumentQuotaService:
                 KnowledgeDocument.tenant_id == tenant.id
             )
         )
+        # 候选文件与已发布版本可能同时占空间，预留以实际释放时间为准。
         reserved_bytes = self._session.scalar(
             select(
                 func.coalesce(
@@ -125,6 +127,7 @@ class TenantDocumentQuotaService:
                 "candidate_size_bytes 不能小于 0"
             )
 
+        # 上传服务持有租户行锁直至提交，让并发上传能看到刚登记的空间预留。
         snapshot = self.snapshot(tenant=tenant)
         additional_documents = 1 if creates_document else 0
 

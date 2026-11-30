@@ -17,6 +17,7 @@ from backend.app.manufacturing.execution_contracts import JobCardPage
 from backend.app.manufacturing.source_registration import erpnext_source_descriptor
 
 
+# 建立独立的只读 HTTP 服务，对主应用开放工单、工序和作业卡查询，实际回源由 ERPNextClient 完成。
 def create_app(config, *, transport=None):
     client = ERPNextClient(config, transport=transport)
 

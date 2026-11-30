@@ -46,7 +46,7 @@ class TurnSummary(BaseModel):
 
 class ConversationDetail(ConversationSummary):
     turns: list[TurnSummary]
-    # Fetch earlier history using ?before=<next_before>; latest 100 by default.
+    # 默认返回最近 100 条，使用 ?before=<next_before> 可以查看更早的记录。
     next_before: int | None = None
 
 

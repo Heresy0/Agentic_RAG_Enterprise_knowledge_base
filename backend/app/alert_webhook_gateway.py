@@ -136,6 +136,7 @@ class GatewayState:
             }
 
 
+# 提供独立的告警接收、可选转发和状态查询服务，入口由运维告警链路调用。
 def create_alert_webhook_app(
     *,
     forward_url: str | None = None,
@@ -198,6 +199,7 @@ def create_alert_webhook_app(
 
         gateway_state.record_received(len(raw_alerts))
 
+        # 将状态与严重级别映射到固定取值，避免告警正文和业务标签进入指标。
         for raw_alert in raw_alerts:
             alert = (
                 raw_alert

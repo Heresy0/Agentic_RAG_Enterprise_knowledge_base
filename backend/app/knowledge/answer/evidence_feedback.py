@@ -58,7 +58,7 @@ def normalize_decline_coverage(draft, question, context):
         partial = AnswerDraft(answerable=True, claims=draft.model_copy(deep=True).claims)
         if not AnswerValidator().validate(draft=partial, context=context, question=question).valid:
             return candidate, 0
-        # These facts are not passed to regeneration or served as an answer.
+        # 这些事实只用于此处校验，既不参与重新生成，也不作为回答返回。
         candidate.claims = []
     changed = 0
     for row in candidate.coverage:
@@ -80,6 +80,7 @@ class FeedbackResult:
     regeneration_ms: float | None = None
 
 
+# 接收明确标出证据缺口的草稿，符合条件时定向补查并尝试用新证据重新生成。
 class EvidenceFeedback:
     def __init__(self, settings, retrieval, coordinator, context_builder, *, guard_factory=EvidenceAccess):
         self.settings, self.retrieval, self.coordinator = settings, retrieval, coordinator
@@ -104,8 +105,8 @@ class EvidenceFeedback:
             guard.require()
             quote = draft.evidence_gap.source_quote
             if query_key(quote) == query_key(question):
-                # Narrow only to one explicitly declared missing aspect that is
-                # itself a literal original-question span. Never invent a query.
+                # 仅可缩小到一个明确标为缺失的方面，
+                # 且该方面必须是原问题中的原文片段。
                 aspects = {row.aspect.strip('？?。 ') for row in draft.coverage
                            if row.status == 'insufficient'
                            and row.requirement_id in draft.evidence_gap.requirement_ids}
@@ -119,8 +120,8 @@ class EvidenceFeedback:
                     or query_key(query) in budget.seen_queries):
                 record_rag_event(dict(kind="feedback", outcome="repeated_query"))
                 return result
-            # Check a current-context regeneration reservation before spending on search.
-            # The actual enlarged prompt is checked again after retrieval.
+            # 补查前，先确认当前上下文有足够预算供重新生成。
+            # 补查后，按实际扩大的提示词再次检查预算。
             preflight(context)
             current = self.retrieval.refresh_evidence(documents, scope=scope, session=session)
             if context_signature(self.builder.build(current, question=question)) != context_signature(context):
@@ -141,8 +142,8 @@ class EvidenceFeedback:
                 if tool_trace is not None:
                     record_feedback_retrieval(tool_trace.to_dict())
             guard.require()
-            # A document retired during the search cannot silently disappear from
-            # this request's existing evidence before regeneration.
+            # 如果补查期间有文档退出可用范围，须在重新生成前检测到，
+            # 避免原有证据无声丢失。
             original_now = self.retrieval.refresh_evidence(current, scope=scope, session=session)
             if context_signature(self.builder.build(original_now, question=question)) != context_signature(context):
                 record_rag_event(dict(kind="feedback", outcome="evidence_changed_after_search"))
@@ -165,7 +166,7 @@ class EvidenceFeedback:
                        for item in enlarged.items):
                 record_rag_event(dict(kind="feedback", outcome="no_new_evidence"))
                 return result
-            # New context must not drop the original table's mandatory facets.
+            # 扩充后的上下文仍须覆盖原表格中的必答项。
             old_facets = {row.text for row in question_requirements(question, context) if row.citation_id}
             new_facets = {row.text for row in question_requirements(question, enlarged) if row.citation_id}
             if not old_facets <= new_facets:

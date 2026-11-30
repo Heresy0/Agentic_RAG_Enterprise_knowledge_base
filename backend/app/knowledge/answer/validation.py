@@ -43,9 +43,9 @@ FACT_PATTERN = re.compile(
     flags=re.VERBOSE,
 )
 
-# Hyphenated record/document codes are checked as whole identities, not as a
-# bag of quantities. Only cited identities (or the question's own identifier)
-# may be mentioned; their digits never become quantitative source evidence.
+# 带连字符的记录或文档编号按完整标识符校验。
+# 只允许提及引用中的标识符，或问题中已有的标识符。
+# 标识符里的数字不能作为定量事实的证据。
 IDENTIFIER_PATTERN = re.compile(r'(?<![A-Za-z0-9-])[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+(?![A-Za-z0-9-])')
 
 
@@ -106,6 +106,7 @@ def interaction_errors(draft):
     return errors
 
 
+# 接收本轮问题、来源与草稿，按校验规则核对引用、数值和必答项，并返回具体错误。
 class AnswerValidator:
     @classmethod
     def _manufacturing_quantities(cls, text):
@@ -137,8 +138,8 @@ class AnswerValidator:
         coverage: list[str] | None = None,
     ) -> ValidationResult:
         errors = interaction_errors(draft)
-        # Delivery keeps the first-pass coverage verdict without converting
-        # manufacturing selectors into the ordinary prose-only draft schema.
+        # 交付时沿用首次回答的覆盖判定，
+        # 制造业字段选择器仍使用原有结构。
         if coverage is not None:
             coverage_failures = list(coverage)
         else:
@@ -203,6 +204,7 @@ class AnswerValidator:
                 )
                 continue
 
+            # 制造结论先按来源角色校验，工单字段、适用性结论和作业要求各有绑定条件。
             if context.business_items:
                 from ...manufacturing.answer_context import current_manufacturing_context, complete_source_statement
                 active = current_manufacturing_context()
@@ -268,7 +270,7 @@ class AnswerValidator:
                     errors.append(f"第{claim_index}个结论中的件数或次数缺少对应文档数量支持")
                 if not grounded and claim.calculation is None and not complete_source_statement(claim.text, guides if comparing else rule_documents):
                     errors.append(f"第{claim_index}个作业要求或版本对比须保留所引规则的完整原句，不能改写为执行状态或反转条件")
-                # Business IDs and question numbers cannot legitimize process limits.
+                # 业务编号和问题中的数值不能作为工艺限值的依据。
                 question_facts = set()
 
             if claim.calculation is not None:
@@ -278,8 +280,8 @@ class AnswerValidator:
                         errors.append(f"第{claim_index}个计算结论不是程序生成的受控表达")
                 except CalculationError as exc:
                     errors.append(f"第{claim_index}个计算结论校验失败：{exc}")
-                # Only program-rendered calculation prose is exempt from literal
-                # number matching. Direct claims still take the original path.
+                # 只有程序渲染的计算结论可以跳过原文数字匹配。
+                # 直接陈述的结论仍走原有校验流程。
                 continue
 
             filenames = [getattr(item_map[key], 'document_name', '') for key in claim.citations]
@@ -303,6 +305,7 @@ class AnswerValidator:
             if context.business_items:
                 evidence_facts |= {"number:" + number for _, number in self._manufacturing_quantities(cited_text)}
 
+            # 按单条结论核对数值，只使用其引用内容和该路径允许的提问数值。
             unsupported_facts = sorted(
                 claim_facts
                 - evidence_facts

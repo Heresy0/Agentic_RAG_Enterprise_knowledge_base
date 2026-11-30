@@ -34,7 +34,7 @@ def graded_ranking(judgments, rows, *, k=5):
         if not matches:
             return dict(ndcg_at_5=None, reason="unjudged_displayed_result")
         fresh = [i for i in matches if i not in used_labels]
-        # Repeating one judged passage must not multiply its relevance gain.
+        # 同一已评分段落重复出现时，相关性收益只计一次。
         chosen = max(fresh, key=lambda i: labels[i]["grade"]) if fresh else None
         grades.append(labels[chosen]["grade"] if chosen is not None else 0)
         if chosen is not None:
@@ -57,7 +57,7 @@ def citation_rows(response, context):
                    and (not citation.get("chunk_id") or row.get("chunk_id") == citation["chunk_id"])
                    and (not citation.get("knowledge_base_id") or row.get("knowledge_base_id") == str(citation["knowledge_base_id"]))
                    and row.get("parent_id") == citation.get("parent_id")]
-        # An unresolved citation still occupies its real display position.
+        # 无法解析的引用仍占据原显示位置。
         rows.append(matches[0] if len(matches) == 1 else dict(document_name="", content=""))
     return rows
 
@@ -69,7 +69,7 @@ def rank_diagnostics(metrics):
         if not left.get("scored") or not right.get("scored"):
             continue
         if left.get("matched_evidence_set", 0) != right.get("matched_evidence_set", 0):
-            continue  # Different approved alternatives are not evidence loss.
+            continue  # 命中不同的已批准证据集合时，跳过本次证据丢失比较。
         lost = sorted(set(left.get("evidence_ranks", {})) - set(right.get("evidence_ranks", {})))
         a, b = left.get("first_relevant_rank"), right.get("first_relevant_rank")
         if lost or (a is not None and (b is None or b > a)):

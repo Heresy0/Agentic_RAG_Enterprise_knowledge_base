@@ -1,3 +1,4 @@
+# 维护平台的 OpenMES 步骤指导书映射，供人工把工单中的具体步骤关联到一份已复核的作业指导书。
 """Platform-only review writes; MES remains GET-only."""
 from uuid import UUID,uuid4
 from fastapi import APIRouter,Depends,HTTPException,Query,Request,Response
@@ -80,6 +81,7 @@ async def mapping_candidates(work_order_id:Identifier,batch_id:Identifier,step_i
         return dict(items=values,source_revision=context.record.source_revision)
 
 
+# 为选定的工单、批次及步骤追加映射修订。提交审核时须匹配之前的草稿和当前资料。
 @router.put(PATH)
 async def save_mapping(work_order_id:Identifier,batch_id:Identifier,step_id:Identifier,knowledge_base_id:UUID,payload:GuidanceInput,
         request:Request,response:Response,principal:Principal=Depends(get_current_principal),session:Session=Depends(get_database_session)):

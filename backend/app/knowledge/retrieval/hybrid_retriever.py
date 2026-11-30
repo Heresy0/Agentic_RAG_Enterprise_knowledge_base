@@ -73,6 +73,7 @@ class HybridRetriever(BaseRetriever):
             ),
         )
 
+        # 融合依据是两路各自的名次，向量分数和 BM25 分数无需共用量纲。
         for result_list,weight in retrieval_results:
             for rank,document in enumerate(
                 result_list,

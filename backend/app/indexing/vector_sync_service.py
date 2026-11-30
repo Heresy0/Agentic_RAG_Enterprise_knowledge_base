@@ -17,6 +17,7 @@ def enqueue_vector_delete(session, *, scope, document_id, generation=None):
                              document_id=document_id, operation="delete", payload={"generation": generation}))
 
 
+# 执行 SQL 中持久化的 Milvus 写入或删除任务，供索引 Worker 重试跨存储操作。
 class VectorSyncService:
     def __init__(self, session, store):
         self.session, self.store = session, store
@@ -35,7 +36,7 @@ class VectorSyncService:
             if job.operation == "upsert":
                 self.session.scalar(select(Tenant).where(Tenant.id == job.tenant_id).with_for_update())
                 records = job.payload["records"]
-                # An imported generation retired before delivery must not be resurrected.
+                # 导入任务执行前若对应的向量批次已被下线，就跳过写入。
                 generations = {row["generation"] for row in records}
                 present = self.session.scalar(select(DocumentChunk.id).where(
                     DocumentChunk.tenant_id == job.tenant_id, DocumentChunk.knowledge_base_id == job.knowledge_base_id,
@@ -61,7 +62,7 @@ class VectorSyncService:
         return True
 
     def cleanup_orphans(self, *, retention_hours=24, limit=1000):
-        # Bounded sweep complements the durable delete outbox after failed publication.
+        # 有限量扫描补充持久化删除队列，清理由发布失败留下的孤立向量。
         protected = set(self.session.scalars(select(DocumentChunk.vector_generation).distinct()).all())
         self.session.rollback()
         rows = self.store.old_records(cutoff=time() - retention_hours * 3600, limit=limit, exclude_generations=protected)
@@ -75,6 +76,7 @@ class VectorSyncService:
             from uuid import UUID
             scope = RetrievalScope(UUID(row["tenant_id"]), UUID(row["knowledge_base_id"]))
             try:
+                # 初筛后锁住租户，删除前再次确认 SQL 未引用这批向量。
                 self.session.scalar(select(Tenant).where(Tenant.id == scope.tenant_id).with_for_update())
                 present = self.session.scalar(select(DocumentChunk.id).where(
                     DocumentChunk.vector_generation == row["generation"]).limit(1))

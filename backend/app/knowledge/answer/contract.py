@@ -16,7 +16,7 @@ def asks_actual_completion_date(question):
         if not re.search(r'哪天|何时|什么时候|日期|时间', clause):
             continue
         if re.search(r'计划|预计|原定|安排', clause):
-            # In a mixed clause, only the explicitly actual suffix is eligible.
+            # 同一分句包含计划和实际情况时，只采用从实际情况标记开始的片段。
             actual = re.search(r'实际|已经|已完成', clause)
             if actual is None:
                 continue
@@ -29,9 +29,9 @@ def asks_actual_completion_date(question):
 
 def direct_answer_errors(question, draft):
     """Stricter layout completeness, not a semantic truth classifier."""
-    # Scope this check to whole-object condition judgments. Per-metric
-    # "是否都达标" and multi-part permission questions may legitimately answer
-    # through several separate verdicts and are not classified by this check.
+    # 此项检查只适用于针对对象整体的条件判断。
+    # 询问各指标“是否都达标”或一次询问多项权限时，可以分别给出结论，
+    # 因此不在此项检查的范围内。
     if (not draft.answerable or not re.search(r'是否(?:满足|符合)', question)
             or len([part for part in re.split(r'[？?；;\n]', question) if part.strip()]) > 1):
         return []

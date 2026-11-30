@@ -23,8 +23,8 @@ def matches_record(data, record, *, ignore_route=False):
 
 
 def catalog_rows(session, scope, *, record=None):
-    # Drafts cannot affect selection. Newly published documents still enter this
-    # query on every check, including notices absent from the original evidence.
+    # 选版只考虑已发布资料，每次复核都查询最新发布状态。
+    # 原证据中没有收录的新发布通知也会进入查询。
     rows = list(session.scalars(select(KnowledgeDocument).where(
         KnowledgeDocument.tenant_id == scope.tenant_id,
         scope.knowledge_base_filter(KnowledgeDocument.knowledge_base_id),
@@ -37,8 +37,8 @@ def catalog_rows(session, scope, *, record=None):
     if record is not None:
         def relevant(doc):
             review = current_review(doc)
-            # An invalid review cannot establish that a published source is
-            # unrelated. Keep it in the fence so the resolver fails closed.
+            # 审核无效时，无法确认该已发布来源是否与工单无关。
+            # 将其保留在校验范围内，让选版逻辑在无法确认时阻止继续。
             return (review is None or review.data.document_code in record.change_notice_refs
                 or matches_record(review.data, record, ignore_route=record.route_revision is None))
         rows = [doc for doc in rows if relevant(doc)]
@@ -51,6 +51,7 @@ def catalog_fingerprint(rows):
         publication=publication(doc), manufacturing=(doc.metadata_json or {}).get("manufacturing")) for doc in rows])
 
 
+# 同时记住入库文档版本、制造标注审核修订和业务版次，供 SQL 按同一份资料及审核内容查询。
 @dataclass(frozen=True, slots=True)
 class DocumentBinding:
     document_id: UUID
@@ -89,6 +90,8 @@ class RequiredEvidence:
     anchor: SourceAnchor
 
 
+# 将选版结论转成检索过滤条件，并保留必须命中的原文锚点。
+# 回答过程中重新核对目录指纹、原文锚点以及已绑定的步骤映射。
 @dataclass(frozen=True, slots=True)
 class ManufacturingFence:
     state: str

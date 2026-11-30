@@ -27,8 +27,8 @@ class ManufacturingClaim(AnswerClaim):
     @field_validator("source_unit", mode="before")
     @classmethod
     def unused_source_unit(cls, value):
-        # A blank optional selector makes no assertion and grants no source.
-        # Required prose/field selection is still checked below.
+        # 可选选择器留空时，不产生断言或引用来源。
+        # 必填正文和字段选择仍须通过下方校验。
         return None if isinstance(value, str) and not value.strip() else value
 
     @model_validator(mode="after")
@@ -223,12 +223,12 @@ def compile_applicability_bindings(draft, context):
             field_bindings.append(dict(source_unit=selected_unit, compiled_citations=[item.citation_id],
                 claim_kind=kind, ignored_display_fields=ignored_display, origin="server_source_unit"))
         elif field is None and selected_unit is not None:
-            # An unresolved selector must never fall back to any accompanying
-            # model assertion, including during final base-schema validation.
+            # 选择器无法解析时，清空模型附带的断言内容，
+            # 最终的基础 Schema 校验也不能用该断言兜底。
             claim = claim.model_copy(update=dict(text="", citations=[]))
         elif field is None and claim.calculation is None and len(claim.citations) == 1:
-            # Legacy assertions can use the same source-owned role only when
-            # their complete text already matches the exact cited source.
+            # 历史断言的角色可以由来源重新确定，
+            # 前提是断言全文精确匹配所引用的来源。
             key = claim.citations[0]
             item = next((item for item in context.business_items if item.citation_id == key), None)
             kind = None
@@ -241,7 +241,7 @@ def compile_applicability_bindings(draft, context):
                 claim = claim.model_copy(update=dict(claim_kind=kind))
                 field_bindings.append(dict(compiled_citations=[key], claim_kind=kind, origin='server_exact_source_role'))
         if field is not None:
-            # The selected field must exist in this exact generation context.
+            # 所选字段必须存在于本次生成的上下文中。
             item = fields[field]
             claim = claim.model_copy(update=dict(text=item.content, citations=[item.citation_id],
                 business_field=None, source_unit=None, claim_kind="business_fact"))
@@ -262,7 +262,7 @@ def compile_applicability_bindings(draft, context):
     for index, claim in enumerate(draft.claims, 1):
         start = len(claims) + 1
         if getattr(claim, "source_unit", None) is not None:
-            claims.append(claim)  # Unresolved selection stays invalid for every role hint.
+            claims.append(claim)  # 未解析的选择器对任何角色提示均无效。
             indices[index] = [start]
             continue
         if claim.claim_kind == "applicability" and not claim.text.strip() and claim.calculation is None:
@@ -274,8 +274,8 @@ def compile_applicability_bindings(draft, context):
             claim=claim.model_copy(update=dict(citations=list(citations),claim_kind="applicability"))
         parts = []
         if claim.claim_kind == "work_order_evidence" and claim.calculation is None and work_order:
-            # Only compile complete, consecutive original sentences. A fragment,
-            # paraphrase or other business field remains invalid for the validator.
+            # 只编译完整且连续的原文句子。
+            # 片段、改写或其他业务字段仍应被校验器判为无效。
             business_refs = set(claim.citations) & {item.citation_id for item in active.items}
             requested = [part.strip() for part in claim.text.split("。") if part.strip()]
             if business_refs <= {work_order} and requested:
@@ -294,8 +294,8 @@ def compile_applicability_bindings(draft, context):
             claims.append(claim)
         indices[index] = list(range(start, len(claims)+1))
     if not active.comparison and not any(claim.claim_kind == "applicability" for claim in claims):
-        # Selection is a backend fact. Work guidance consistently includes its
-        # scope and both source types even if the model only states a rule.
+        # 适用性选择由后端确定。
+        # 即使模型只给出规则，作业指导也应包含适用范围和两类来源。
         claims.append(applicability)
         changed.append(dict(original_citations=[],compiled_citations=citations,origin="server_applicability"))
     if changed:

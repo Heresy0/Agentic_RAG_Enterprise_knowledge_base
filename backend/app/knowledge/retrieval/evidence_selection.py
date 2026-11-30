@@ -35,7 +35,7 @@ def select_evidence(question, documents, *, scope=None):
             start, end = parse_date(policy.get("effective_from")), parse_date(policy.get("effective_to"))
             if period and ((start and start > period[1]) or (end and end < period[0])):
                 continue
-            # Supersession removes a prior rule only at a known applicable time.
+            # 只有明确知道替代规则适用于查询时段，才排除被替代的旧规则。
             reason = "explicit_period_match" if period and (start or end) else "unknown_or_no_time_filter"
             selected.append(Document(page_content=doc.page_content, id=getattr(doc, "id", None),
                                      metadata={**doc.metadata, "policy": policy, "policy_selection": reason,
@@ -49,7 +49,7 @@ def select_evidence(question, documents, *, scope=None):
                 for code in p.get("supersedes", []) if isinstance(p.get("supersedes"), list) else []:
                     if code != p["document_code"]:
                         replacements[(str(code), str(p["rule_scope"]))] = p.get("document_code")
-    # Follow explicit chains, but preserve evidence when a chain reaches a cycle.
+    # 沿明确的替代关系追溯，发现循环时保留相关证据。
     def acyclic(key):
         visited = set()
         while key in replacements:
@@ -65,16 +65,16 @@ def select_evidence(question, documents, *, scope=None):
     for doc in selected:
         key = str(doc.metadata.get('document_id') or doc.metadata.get('source_id')
                   or doc.metadata.get('source') or '')
-        # Request-local provenance, recomputed rather than trusted from storage.
+        # 在本次请求中重新计算事件来源匹配结果。
         doc.metadata['matched_incident_ids'] = sorted(incident_matches.get(key, set()))
-    # Prefer actual content before the final top-k; topic preference must not
-    # promote a specialist cover over usable body evidence from other documents.
+    # 截取排名前 k 项之前优先保留正文证据。
+    # 避免主题优先级使专题封面排在其他文档的可用正文之前。
     def identity(doc):
         return (str(doc.metadata.get("document_id") or doc.metadata.get("source", "")),
                 getattr(doc, "id", None) or doc.metadata.get("chunk_id") or doc.page_content)
     indices = {identity(doc): i for i, doc in enumerate(documents)}
-    # A question about a concrete incident must not become a generic Webhook
-    # policy lookup merely because the user asks whether that was the cause.
+    # 查询具体事件时，即便用户询问 Webhook 是否为原因，
+    # 也要保留事件范围，避免退化为通用政策查询。
     webhook_only = (bool(re.search("Webhook", question, re.I))
                     and not re.search(r"API|开放平台", question, re.I)
                     and not incident_identifiers(question))

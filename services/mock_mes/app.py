@@ -40,6 +40,7 @@ def _b64(raw):
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
+# 用固定的合成工单夹具启动来源服务，主应用可用同一套接口验证数据读取和来源绑定。
 def create_app(fixtures: WorkOrderFixtures, credentials: tuple[SourceCredential, ...]) -> FastAPI:
     if not credentials or len(credentials) > 20:
         raise ValueError("source credentials required")

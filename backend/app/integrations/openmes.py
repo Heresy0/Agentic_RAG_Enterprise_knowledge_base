@@ -15,7 +15,7 @@ class OpenMESConfig(Contract):
     tenant_id: UUID
     source_system_id: Identifier
     base_url: str = Field(min_length=1,max_length=500)
-    # Real upstream line IDs, configured by the operator, never supplied by a client.
+    # 使用运维人员配置的真实上游产线 ID，客户端无权指定。
     line_plants: dict[Identifier, Identifier] = Field(min_length=1,max_length=100)
     upstream_tenant_id: int = Field(ge=1,strict=True)
     api_token: SecretStr = Field(repr=False)
@@ -57,6 +57,7 @@ def actual_start(raw):
     return dict(actual_started_at=value,actual_start_precision='datetime')
 
 
+# 供 OpenMES 适配服务调用，将上游工单、生产批次和步骤转换成具有各自身份及开工字段的记录。
 class OpenMESClient:
     def __init__(self,config: OpenMESConfig,*,transport=None):
         self.config=config
@@ -102,15 +103,15 @@ class OpenMESClient:
             plant=self.config.line_plants.get(line)
             if plant not in plants or type(raw['tenant_id']) is not int or raw['tenant_id']!=self.config.upstream_tenant_id:raise MESNotFound()
             identifier=upstream_id(raw['id'])
-            # Product code is the upstream product_type code, never a guessed name/SKU.
+            # 产品代码取自上游 product_type 的代码，避免根据名称或 SKU 推断。
             product=raw.get('product_type')
             code=product.get('code') if isinstance(product,dict) else None
             projection=dict(source_system_id=self.config.source_system_id,tenant_id=str(self.config.tenant_id),
                 plant_code=plant,work_order_id=identifier,source_record_id=identifier,product_model=code or None,
                 operation_code=None,actual_started_at=None,actual_start_precision=None,status=raw['status'],
                 source_updated_at=raw['updated_at'])
-            # This OpenMES version has NO work-order actual-start field. Batch/step
-            # started_at and planned_start_at must never fill that missing value.
+            # 此版本的 OpenMES 缺少工单实际开工字段。
+            # 即使批次或步骤提供 started_at 或 planned_start_at，工单的实际开工值也应保持未知。
             revision=canonical_digest(dict(configuration=self.configuration_sha256,order_no=raw['order_no'],**projection))
             return self.safe(WorkOrderRecord(**projection,source_revision='mes-'+revision[:60]))
         except (KeyError,ValueError,TypeError):raise MESError() from None
@@ -171,6 +172,7 @@ class OpenMESClient:
         if batch.batch_id!=batch_id:raise MESError()
         return batch,self.project_steps(raw.get('steps'),batch)
 
+    # 组装所选执行层级的来源投影，依据投影内容和当前来源配置计算来源修订。
     async def execution(self,identifier,plants,*,batch_id=None,step_id=None):
         if step_id is not None and batch_id is None:raise MESNotFound()
         order,raw=await self.order_raw(identifier,plants)
@@ -180,6 +182,7 @@ class OpenMESClient:
             if step_id is not None:
                 step=next((x for x in steps if x.step_id==path_id(step_id)),None)
                 if step is None:raise MESNotFound()
+        # 工单与批次详情分开读取，合成来源修订前确认工单在读取期间保持一致。
         if (await self.order(identifier,plants))!=order:raise MESContextChanged()
         data=dict(schema_version='openmes-execution-v1',work_order=order.model_dump(mode='json'),
             work_order_number=raw['order_no'],

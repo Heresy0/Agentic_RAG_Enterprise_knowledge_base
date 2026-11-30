@@ -37,6 +37,7 @@ def copy_document(
     return Document(**kwargs)
 
 
+# 接收混合检索的候选并调用重排模型，重排失败时按候选顺序提供回退结果。
 class RerankRetriever(BaseRetriever):
     base_retriever: BaseRetriever
     reranker: BaseReranker
@@ -73,6 +74,7 @@ class RerankRetriever(BaseRetriever):
         rerank_started = time.perf_counter()
 
         try:
+            # 需要按适用性调整结果时保留完整排名，业务筛选完成后再截取 top_n。
             rerank_results = self.reranker.rerank(
                 query=query,
                 documents=[

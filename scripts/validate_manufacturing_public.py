@@ -42,7 +42,9 @@ def inventory(corpus):
 
 def parser_fingerprint():
     folder = ROOT / "backend/app/documents"
-    return sha(b"".join(path.name.encode() + path.read_bytes() for path in sorted(folder.glob("*.py")))
+    # This audit calls the format parsers directly and fingerprints their existing sources.
+    parser_files = (path for path in sorted(folder.glob("*.py")) if path.name != "file_splitter.py")
+    return sha(b"".join(path.name.encode() + path.read_bytes() for path in parser_files)
                + (folder / "reviewed_ocr.json").read_bytes() + (ROOT / "requirements.txt").read_bytes())
 
 

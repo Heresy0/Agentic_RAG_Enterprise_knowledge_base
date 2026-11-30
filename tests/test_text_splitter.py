@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.app.knowledge.rag import split_file
+from backend.app.documents.file_splitter import split_file
 
 
 def _bodies(chunks) -> list[str]:

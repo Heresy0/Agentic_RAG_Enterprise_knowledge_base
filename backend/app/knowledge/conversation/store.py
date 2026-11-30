@@ -7,7 +7,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ...db.conversation_models import Conversation, ConversationTurn
-from ...db import business_models  # Register the tables used by historical access predicates.
+from ...db import business_models  # 注册校验历史记录访问权限时所用的表。
 from ...security.authorization import AuthorizationDenied, AuthorizationService
 from ...security.principal import Principal
 from ...security.retrieval_scope import RetrievalScope
@@ -26,6 +26,7 @@ class ConversationBusy(Exception):
     pass
 
 
+# 管理当前身份在指定范围内的会话，检查历史可读性，并用租约协调同一会话的写入。
 class ConversationStore:
     def __init__(self, session: Session, principal: Principal, scope: RetrievalScope, *, manufacturing=False):
         if principal.tenant_id != scope.tenant_id:
@@ -97,7 +98,7 @@ class ConversationStore:
         return state
 
     def ensure_authorized(self, conversation_id, token):
-        # Fresh SQL reads, fixed request scope; never add newly granted bases mid-request.
+        # 通过 SQL 重新读取权限，始终沿用本次请求开始时的知识库范围。
         readable = AuthorizationService(self.session).list_readable_knowledge_base_ids(principal=self.principal)
         if not self.scope.knowledge_base_ids or not self.scope.knowledge_base_ids <= readable:
             self._checkpoint(self.get(conversation_id), token=token)
@@ -111,7 +112,7 @@ class ConversationStore:
                 state = valid_state(row.memory_json, self.principal, self.scope, row.turn_count)
                 if not {UUID(value) for value in state.dependency_ids} <= self.scope.knowledge_base_ids:
                     raise ValueError('memory scope revoked')
-                # Reverify persisted quotes against original user input, never rewritten questions.
+                # 对照用户原始输入复核已保存的引用，避免把改写后的问题当作原文。
                 indices = {i.source.turn for i in state.items}
                 originals = dict(self.session.execute(select(ConversationTurn.turn_index, ConversationTurn.question).where(
                     ConversationTurn.tenant_id == self.scope.tenant_id,
@@ -123,7 +124,7 @@ class ConversationStore:
             except (ValueError, TypeError):
                 return self._checkpoint(row, token=token)
         cutoff = state.cutoff if state is not None else 0
-        # Metadata only: also detect a revoked prefix outside the six-turn prompt window.
+        # 仅查询元数据，检查提示词所用的最近六轮之外是否也存在已撤权的早期记录。
         snapshots = self.session.execute(select(ConversationTurn.turn_index,
             ConversationTurn.authorized_knowledge_base_ids, ConversationTurn.knowledge_base_id).where(
                 ConversationTurn.tenant_id == self.scope.tenant_id,
@@ -135,13 +136,13 @@ class ConversationStore:
         if state is None:
             return empty_state(self.principal, self.scope, coverage_start=max(1, row.turn_count - HISTORY_TURNS + 1))
         if state.covered_through < max(cutoff, row.turn_count - HISTORY_TURNS):
-            # Feature-off gap is too old to replay safely; bootstrap only the readable window.
+            # 关闭摘要期间留下的缺口超出安全回放范围时，只从当前可读窗口重建。
             state = self._checkpoint(row, token=token)
         return state
 
     def turns(self, conversation_id: UUID, *, limit=100, before=None, for_context=False):
         row = self.get(conversation_id)
-        # Reading a revoked history also records a reset, so regrant cannot revive old context.
+        # 读取已撤权的历史时也记下重置位置，防止重新授权后旧上下文恢复。
         state = self.context_memory(conversation_id) if not for_context else None
         cutoff = state.cutoff if state else (row.memory_json or {}).get('cutoff', 0)
         statement = select(ConversationTurn).where(
@@ -183,11 +184,13 @@ class ConversationStore:
         self.session.commit()
         return token
 
+    # 持当前租约写入问答轮次，并同步更新会话摘要、轮次和访问范围快照。
     def append(self, conversation_id: UUID, token: str, question: str, retrieval_question: str, result: AnswerResult,
                *, commit=True, memory=None, expected_cutoff=None):
         """同时写入问题和回答；过期或被替换的租约不能提交结果。"""
         row = self.get(conversation_id)
         index = row.turn_count + 1
+        # 一并核对摘要失效位置，防止慢请求写回权限变化前的会话状态。
         predicates = [] if expected_cutoff is None else [
             func.coalesce(Conversation.memory_json['cutoff'].as_integer(), 0) == expected_cutoff]
         values = {} if memory is None else {'memory_json': memory.model_dump(mode='json')}
@@ -214,7 +217,7 @@ class ConversationStore:
             self.session.commit()
 
     def release(self, conversation_id: UUID, token: str):
-        # Roll back failed retrieval/storage transactions before releasing only our lease.
+        # 先回滚失败的检索或保存事务，再释放本次请求持有的租约。
         self.session.rollback()
         self.session.execute(update(Conversation).where(*self._owner(), Conversation.id == conversation_id,
             Conversation.lease_token == token).values(lease_token=None, lease_expires_at=None)

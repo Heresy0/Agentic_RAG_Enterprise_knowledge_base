@@ -64,8 +64,8 @@ def expand_incident_candidates(question, candidates, *, repository, scope, budge
     companions = repository.candidate_companions(scope=scope, document_ids=anchors)
     expanded = [Document(page_content=chunk.content, metadata=chunk.metadata, id=chunk.chunk_id)
                 for chunk in companions if scope.contains(chunk.tenant_id, chunk.knowledge_base_id)]
-    # Keep matched-document candidates first, then companions, then other hits.
-    # Reranking still sees at most the original shared budget.
+    # 命中文档的候选排在最前，其次是关联文档，最后是其他命中。
+    # 送去重排的候选数量仍受原有共享预算限制。
     anchor_ids = {str(identifier) for identifier in anchors}
     ordered = ([doc for doc in candidates if str(doc.metadata.get('document_id')) in anchor_ids]
                + expanded + [doc for doc in candidates if str(doc.metadata.get('document_id')) not in anchor_ids])

@@ -13,6 +13,7 @@ from ...evaluation.trace import record_context_selection
 from .parent_selection import select_parent_context
 
 
+# 单个文档证据及其引用锚点，供正文引用、校验和原文预览使用。
 @dataclass(frozen=True)
 class ContextItem:
     citation_id: str
@@ -37,6 +38,7 @@ class ContextItem:
     document_role: str | None = None
 
 
+# 同时保存供模型阅读的文本与供校验器核对的结构化证据。
 @dataclass(frozen=True)
 class BuiltContext:
     text: str
@@ -54,6 +56,7 @@ class BuiltContext:
         )
 
 
+# 按文本与来源预算选取证据，再生成本轮提示上下文和引用清单。
 class ContextBuilder:
     """Apply source balancing only to multi-source evidence; always bound text."""
     def __init__(
@@ -79,6 +82,7 @@ class ContextBuilder:
         self, documents: list[Document], *, question: str = "",
     ) -> BuiltContext:
         from ...manufacturing.answer_context import attach_business_context
+        # 先组装文档上下文，再附加本轮已绑定的工单字段等业务来源。
         return attach_business_context(self._build_documents(documents, question=question), question=question)
 
     def _build_documents(
@@ -101,9 +105,9 @@ class ContextBuilder:
         candidate_count = len(documents)
         sources = {source_key(document) for document in documents}
         single_source = len(sources) == 1 and "未知来源" not in sources
-        # A source quota provides diversity only when there are multiple sources.
-        # Unknown identities retain the conservative quota; text budgets below
-        # still apply even when all candidates share one known logical source.
+        # 有多个来源时，按来源设限有助于保留不同来源的内容。
+        # 来源不明时仍使用保守限额。即使所有候选属于同一个已知来源，
+        # 下方的文本预算也继续适用。
         source_limit = len(documents) if single_source else self.max_chunks_per_source
         before_source_limit = documents
         documents, reservations = select_context_chunks(
@@ -142,6 +146,7 @@ class ContextBuilder:
                 metadata.get("section_path")
                 or "未标注章节"
             )
+            # 按实际纳入的顺序分配本轮引用号，提示正文与校验清单共用该编号。
             citation_id = f"资料{len(items) + 1}"
             knowledge_base_label = (
                 f"知识库：{metadata['knowledge_base_name']}\n" if metadata.get("knowledge_base_name") else ""
@@ -180,6 +185,7 @@ class ContextBuilder:
 
             if len(content) > available_content_size:
                 if metadata.get("chunk_type") == "parent":
+                    # 父块只采用选出的完整正文片段，仍放不下就标记证据不完整。
                     if self.parent_selector is not None:
                         document = self.parent_selector.select(document, question=question,
                                                                max_characters=available_content_size)
@@ -290,7 +296,7 @@ class ContextBuilder:
                 document.metadata.get("chunk_content_hash")
                 or self._content_hash(content)
             )
-            # Same clauses in distinct business versions are distinct evidence.
+            # 不同业务版本中的同一句条款要分别保留为证据。
             key = (content_key, policy_label(document.metadata.get("policy")))
 
             if key in seen:

@@ -52,6 +52,7 @@ class Item(StrictModel):
     status: Literal['active', 'superseded', 'conflicted'] = 'active'
 
 
+# 保留用户原话中的查询条件、待核实陈述及来源轮次，供追问解析和撤权时的上下文失效判断。
 class MemoryState(StrictModel):
     version: Literal[1] = 1
     tenant_id: str
@@ -105,11 +106,12 @@ def item_key(obj, qualifier, field):
 
 
 def source_context(original, quote):
-    # Inspect the containing user sentence too: cropping cannot remove “假设/不要/是否”.
+    # 一并检查引用所在的原句，防止截取时遗漏“假设”“不要”或“是否”。
     clauses = [clause for clause in re.split(r'[。；;\n]', original) if quote in clause]
     return '；'.join(clauses) if clauses else original
 
 
+# 核对模型建议更新的原话与轮次，在通过校验后生成下一版会话摘要。
 def merge(state, resolution, questions, current_turn, dependency_ids):
     """All-or-nothing verified delta; never silently lose active conditions."""
     candidate = state.model_copy(deep=True)
@@ -121,7 +123,7 @@ def merge(state, resolution, questions, current_turn, dependency_ids):
                 or proposal.quote not in original or proposal.value not in proposal.quote
                 or (proposal.field == 'claim' and HYPOTHETICAL.search(source_context(original, proposal.quote)))):
             raise ValueError('unverified memory proposal')
-        # Object must occur in this user's source or be anchored in already verified state.
+        # 对象必须出现在该用户的原始输入中，或能在已核验的摘要状态中找到依据。
         if proposal.object not in original and not any(i.object == proposal.object for i in candidate.items):
             raise ValueError('unanchored memory object')
         if proposal.qualifier and proposal.qualifier not in original and not any(
@@ -130,7 +132,7 @@ def merge(state, resolution, questions, current_turn, dependency_ids):
         key = item_key(proposal.object, proposal.qualifier, proposal.field)
         previous = [i for i in candidate.items if i.key == key and i.status != 'superseded']
         replacing = proposal.operation == 'replace'
-        # New query period can override the old query period; never an asserted business fact.
+        # 新的查询时段可覆盖旧时段，已陈述的业务事实仍须满足显式更正规则才能覆盖。
         fresh_source = proposal.turn > state.covered_through
         time_change = (proposal.field == 'time' and fresh_source
                        and TEMPORAL.search(proposal.quote))
@@ -150,7 +152,7 @@ def merge(state, resolution, questions, current_turn, dependency_ids):
         candidate.items.append(Item(key=key, object=proposal.object, qualifier=proposal.qualifier,
             field=proposal.field, value=proposal.value, source=Source(turn=proposal.turn, quote=proposal.quote),
             status='conflicted' if previous and not (replacing or time_change) else 'active'))
-    # Only superseded entries may be compacted; complete history stays in conversation_turns.
+    # 摘要空间不足时只清理已被替换的条目，完整历史保存在 conversation_turns。
     while (len(candidate.items) > MAX_ITEMS or len(encoded(candidate)) > MAX_BYTES) and any(
             i.status == 'superseded' for i in candidate.items):
         candidate.items.remove(next(i for i in candidate.items if i.status == 'superseded'))
@@ -167,13 +169,13 @@ def clarification_reason(state, resolution, current, rewritten):
         return '会话条件无法可靠确认，请重新写明查询对象和条件。'
     if resolution.needs_clarification:
         return '问题的指代或条件不明确，请重新写明查询对象和条件。'
-    # Include object matches even if the model forgot to mark that key relevant.
+    # 问题提到的对象也要检查冲突，即使模型漏标了相关键。
     conflicts = [i for i in state.items if i.status == 'conflicted' and (
         i.key in relevant or i.object in current or i.object in rewritten)]
     if conflicts:
         return '本次查询涉及尚未确认的会话条件冲突，请明确采用哪个条件后再查询。'
-    # History/summary numbers may not become current-question calculation premises.
-    # Date/year filters are allowed only when anchored in a verified time entry.
+    # 当前问题的计算前提不能引用历史或摘要里的数字。
+    # 日期或年份筛选条件必须有已核验的时间条目作为依据。
     allowed = set(NUMBER.findall(current))
     dates = set()
     for item in state.items:
@@ -181,7 +183,7 @@ def clarification_reason(state, resolution, current, rewritten):
             for date in TEMPORAL.findall(item.value):
                 dates.add(date)
     numeric_question = TEMPORAL.sub(lambda m: '' if m.group(0) in dates else m.group(0), rewritten)
-    # Matching digits is insufficient: a current “2小时” must not authorize historical “2元”.
+    # 数字相同仍需核对单位，例如本轮的“2小时”不能为历史的“2元”提供依据。
     normalize = lambda value: re.sub(r'\s+', '', value)
     current_values = {normalize(value) for value in BUSINESS_VALUE.findall(current)}
     if {normalize(value) for value in BUSINESS_VALUE.findall(numeric_question)} - current_values:
@@ -196,7 +198,7 @@ def clarification_reason(state, resolution, current, rewritten):
             numeric_question = re.sub(r'(?:版本\s*' + re.escape(value) + r'|' + re.escape(value) + r'版)', '', numeric_question)
     if set(NUMBER.findall(numeric_question)) - allowed:
         return '请在当前问题中重新写明日期、版本或计算所需数值；历史陈述和摘要不能充当事实证据。'
-    # An unverified historical business assertion cannot be laundered into a query premise.
+    # 历史业务陈述经过核验后才能充当查询前提。
     for item in state.items:
         if item.field == 'claim' and item.value in rewritten and item.value not in current:
             return '请重新写明需要核实的问题；历史业务陈述需要由知识库证据验证。'

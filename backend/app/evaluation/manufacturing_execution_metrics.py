@@ -12,8 +12,8 @@ def score_execution(case, response, context=None, *, scorer_version=SCORER_VERSI
     if scorer_version not in (LEGACY_SCORER_VERSION, SCORER_VERSION):
         raise ValueError('未知的执行字段评分版本。')
     def matches_value(field, left, right):
-        # HTTP JSON carries ordered arrays; typed business records use tuples.
-        # Do not coerce nulls/scalars, reorder entries or change frozen v1.
+        # HTTP JSON 使用有序数组，带类型的业务记录使用元组。
+        # 保留顺序和冻结的 v1 规则，空值和标量不强转。
         if scorer_version == SCORER_VERSION and isinstance(left, (list, tuple)) and isinstance(right, (list, tuple)):
             return list(left) == list(right)
         return same_value(field, left, right)
@@ -42,8 +42,8 @@ def score_execution(case, response, context=None, *, scorer_version=SCORER_VERSI
         value = actual_execution.get(field) if field in type(record.execution).model_fields else actual.get(field)
         if not matches_value(field, value, evidence['value']):
             failures.append('business_field:' + field)
-        # Selection IDs are anchors verified in the full context and each field
-        # citation. They need not be repeated as separate prose assertions.
+        # 选择 ID 是定位锚点，已在完整业务上下文和各字段引用中校验。
+        # 正文断言可以省略对这些 ID 的重复要求。
         if field not in ('operation_id', 'job_card_id') and not any(
                 matches(citation, options.get(field)) and citation.get('field_name') == field for citation in citations):
             failures.append('business_evidence:' + field)

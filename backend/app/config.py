@@ -30,6 +30,7 @@ def read_milvus_token_file(filename: str) -> str:
     return token
 
 
+# API 和后台 Worker 共用这组运行参数。实例化时读取环境变量并校验必填项、开关及预算边界。
 class Settings:
     def __init__(self, *, milvus_access="read"):
         source_file = os.getenv("MANUFACTURING_SOURCES_FILE", "").strip()

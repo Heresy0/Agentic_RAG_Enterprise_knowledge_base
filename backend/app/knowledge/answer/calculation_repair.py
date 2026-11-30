@@ -6,7 +6,7 @@ from .calculation_service import CalculationError, compute, normalized
 
 
 def direct_quote(text, citations, context):
-    # Whole sentences/paragraphs only: never accept a substring that drops negation.
+    # 只接受完整句子或段落，避免截掉否定词后改变原意。
     target = normalized(text).strip('。；;')
     return bool(target and any(target in {
         normalized(line).strip('。；;') for line in
@@ -19,7 +19,7 @@ def normalize_calculations(draft, context, question):
     for claim in candidate.claims:
         if claim.calculation is None:
             continue
-        # A verbatim factual sentence needs no calculation; it still passes normal validation.
+        # 逐字引用的事实句无需计算，仍须通过常规校验。
         if direct_quote(claim.text, claim.citations, context):
             claim.calculation = None
             continue

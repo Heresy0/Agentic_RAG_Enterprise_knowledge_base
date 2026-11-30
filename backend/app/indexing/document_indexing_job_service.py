@@ -45,6 +45,7 @@ class DocumentIndexingJobConflict(RuntimeError):
     """索引任务与文档当前状态冲突。"""
 
 
+# 保存每次上传的候选文件、目标版本和执行状态，供上传接口查询，也供 Worker 并发领取和重试。
 class DocumentIndexingJobService:
     """创建、领取及更新文档索引任务。"""
 
@@ -231,6 +232,7 @@ class DocumentIndexingJobService:
                     DocumentIndexingJob.id,
                 )
                 .limit(1)
+                # 跳过其他 Worker 正在领取的任务，避免争抢队首时阻塞。
                 .with_for_update(skip_locked=True)
             )
 

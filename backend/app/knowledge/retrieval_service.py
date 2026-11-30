@@ -1,3 +1,5 @@
+# 为问答取证提供统一入口，将混合检索结果收窄为当前授权且适用的证据。
+
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from sqlalchemy.orm import Session
@@ -59,6 +61,7 @@ class RetrievalService:
             )
         )
 
+    # 生成或修复前可凭候选元数据重新核对原文，剔除版本已经失效的证据。
     def refresh_evidence(self, documents, *, scope, session):
         scope.require_current_manufacturing(session)
         expected = {doc.metadata["chunk_id"]: doc.metadata for doc in documents
@@ -67,6 +70,7 @@ class RetrievalService:
         repository = ChunkRepository(session, self._vector_store)
         reader = (repository.parent_chunks if getattr(getattr(self, '_settings', None), 'rag_parent_context_enabled', False)
                   else repository.current_chunks)
+        # 原文和适用性重新从数据库读取，只从旧候选继承排名等检索诊断信息。
         current = [stored_chunk_to_document(row) for row in reader(scope=scope, expected=expected)]
         if scope.manufacturing is not None:
             mandatory = [stored_chunk_to_document(row) for row in repository.manufacturing_evidence(scope=scope,
@@ -98,6 +102,7 @@ class RetrievalService:
                 expected={row.chunk_id:row.metadata for row in rows})
         return [stored_chunk_to_document(row) for row in rows]
 
+    # 输入查询和授权范围，返回排好序的 Document 列表，供上下文组装器选用。
     @audited_scope
     def search(
         self,
@@ -142,6 +147,7 @@ class RetrievalService:
             fetch_k=FETCH_K,
         )
 
+        # 先按授权和适用性筛查，再把候选正文交给重排模型。
         def prepare_candidates(question, candidates):
             candidates = [doc for doc in candidates if scope.contains_document(doc.metadata)]
             candidates = expand_incident_candidates(question, candidates, repository=repository, scope=scope, budget=FETCH_K)
@@ -177,14 +183,14 @@ class RetrievalService:
 
         documents = retriever.invoke(query)
         if scope.manufacturing is not None:
-            # SQL deciding evidence is mandatory, not a competitor in top-k.
+            # 先保留 SQL 查出的决定性证据，再用排名靠前的候选填充剩余名额。
             ids = {doc.metadata["chunk_id"] for doc in mandatory}
             documents = [*mandatory, *(doc for doc in documents if doc.metadata["chunk_id"] not in ids)][:32]
             documents = select_evidence(query, documents, scope=scope)
         record_documents("rerank", documents)
         if getattr(self._settings, 'rag_parent_context_enabled', False):
-            # Bound ranked hits before expansion; filling top-k with distinct
-            # parents also expands generation and repair context budgets.
+            # 先限制排名命中的分块数，再展开父块。
+            # 如果按不同父块数量补满 k 项，生成和修复阶段都会占用更多上下文预算。
             original = {doc.metadata['chunk_id']: doc.metadata for doc in documents}
             parents = repository.parent_chunks(scope=scope, expected=original)
             documents = [stored_chunk_to_document(row) for row in parents]
@@ -198,7 +204,7 @@ class RetrievalService:
         for document in documents:
             document.metadata["knowledge_base_name"] = names.get(document.metadata.get("knowledge_base_id"))
         if scope.manufacturing is not None:
-            # Reranking/parent expansion must not erase a deciding source, and
-            # catalog changes during a model/network call invalidate selection.
+            # 复核重排和父块展开后的结果，确保决定性来源仍然可用。
+            # 模型或网络调用期间资料目录有变动时，原来的选择失效。
             documents = self.refresh_evidence(documents, scope=scope, session=session)
         return documents

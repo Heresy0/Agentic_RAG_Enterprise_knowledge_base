@@ -1,3 +1,4 @@
+# 索引 Worker 的文件操作层。它把候选文件换到正式位置，并提供恢复旧文件和清理备份的操作。
 import hashlib
 from dataclasses import dataclass
 from os import name as operating_system
@@ -15,6 +16,7 @@ class ManagedDocumentPathError(ValueError):
     """任务引用了不安全或无法识别的文件路径。"""
 
 
+# 记录一次文件替换涉及的路径和候选指纹，便于 Worker 失败恢复或成功收尾。
 @dataclass(frozen=True, slots=True)
 class CandidateFileSwap:
     staged_path: Path

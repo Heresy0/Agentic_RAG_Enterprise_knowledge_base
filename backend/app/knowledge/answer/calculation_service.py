@@ -61,8 +61,8 @@ def compute(claim: AnswerClaim, context, question):
         else:
             raise CalculationError("计算输入未绑定到本结论引用")
         quote = normalized(operand.quote)
-        # A shortened quote must not turn 1100元 or -100元 into 100元,
-        # nor truncate the seconds component of a source clock.
+        # 缩短引用时，不能把 1100 元或 -100 元截成 100 元，
+        # 也不能截掉来源时间中的秒数。
         prefix = r"(?<![\d.:\-])" if quote[:1].isdigit() or quote.startswith("-") else ""
         suffix = r"(?![\d.:])" if quote[-1:].isdigit() else ""
         if not re.search(prefix + re.escape(quote) + suffix, normalized(source_text)):
@@ -94,7 +94,7 @@ def compute(claim: AnswerClaim, context, question):
                       for op, value in zip(request.inputs[1:], values[1:]))
         if seconds != int(seconds) or seconds > 7 * 86400:
             raise CalculationError("仅支持整秒及最多7日的累计时长")
-        # Retry schedules require the complete cited sequence, in source order.
+        # 计算重试时间表时，引用须覆盖完整序列，并保持原文顺序。
         if re.search(r"重试|投递", question):
             if not (re.search(r"无\s*Retry-After|没有\s*Retry-After|不考虑\s*Retry-After", question, re.I)
                     and re.search(r"忽略.*(?:传输|请求|网络|处理).*耗时|每次.*立即失败|之后.*立即失败", question)):

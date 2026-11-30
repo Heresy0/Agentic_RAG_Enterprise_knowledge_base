@@ -102,7 +102,7 @@ def compare_baseline(report, baseline):
 def write_report(report, directory):
     report["created_at"] = datetime.now(timezone.utc).isoformat()
     report["overall_status"] = outcome(report)
-    # Quality layers share the SAME call trace. Aggregate answer records only once.
+    # 各质量层共用同一份调用轨迹，汇总时每条回答记录只统计一次。
     quality_records = next((report["layers"][name].get("records", [])
                             for name in ("answer", "retrieval", "rerank", "context", "ranking", "semantics")
                             if report["layers"].get(name, {}).get("records")), [])

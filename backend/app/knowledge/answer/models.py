@@ -90,6 +90,7 @@ class EvidenceGap(BaseModel):
         return None if isinstance(value, str) and not value.strip() else value
 
 
+# 当前在线生成使用的内部草稿，包含必答项覆盖、结论和交互类型。
 class GenerationAnswerDraft(BaseModel):
     """Required live-generation contract; old stored drafts/public APIs stay unchanged."""
 
@@ -121,7 +122,7 @@ class EvidenceCoverage(AnswerCoverage):
     @field_validator('source_quote', mode='before')
     @classmethod
     def normalize_auxiliary_quote(cls, value):
-        # Malformed auxiliary metadata must not invalidate an otherwise valid answer.
+        # 辅助元数据格式有误时，仍按正常规则判断回答是否有效。
         return value if isinstance(value, str) and value.strip() and len(value) <= 600 else None
 
 
@@ -161,6 +162,7 @@ class AnswerTimings(BaseModel):
     total_ms: float
 
 
+# 对外返回和会话保存使用的成品结构，包含正文、引用、交互类型及耗时等信息。
 class AnswerResult(BaseModel):
     manufacturing_timings: dict | None = Field(default=None, exclude_if=lambda v: v is None)
     work_order_context: dict | None = Field(default=None, exclude_if=lambda v: v is None)

@@ -48,7 +48,7 @@ class MilvusVectorStore:
                 raise ValueError("Milvus operation rejected")
             return result.get("data")
         except (requests.RequestException, ValueError, TypeError, AttributeError) as exc:
-            # Neither URLs, server error text nor authorization headers enter logs.
+            # 日志排除 URL、服务端错误原文和授权请求头。
             raise VectorStoreUnavailable("Milvus 操作失败：" + operation) from exc
 
     def ensure_collection(self):

@@ -6,7 +6,7 @@ from sqlalchemy import CheckConstraint, DateTime, ForeignKeyConstraint, Index, S
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
-from . import models, conversation_models, quality_models  # noqa: F401 -- register composite FK targets
+from . import models, conversation_models, quality_models  # noqa: F401 -- 注册复合外键引用的目标表。
 
 
 def bounded_columns(prefix, names):
@@ -73,7 +73,7 @@ class QARunBusinessScope(Base):
                              name="fk_business_scope_run", ondelete="CASCADE"),
         *bounded_columns("business_scope", ("source_system_id", "plant_code", "work_order_id")),
         Index("ix_qa_run_business_scope_access", "tenant_id", "source_system_id", "plant_code", "run_id"),
-        # No FK to grants: revocation must never erase a historical restriction.
+        # 授权记录不作为外键目标，撤权后历史访问限制仍须有效。
     )
 
 

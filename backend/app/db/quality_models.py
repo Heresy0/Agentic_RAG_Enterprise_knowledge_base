@@ -8,6 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .base import Base
 
 
+# 保存一次问答的原问题、检索问题、对外答复、证据快照和运行配置，供反馈与审核追溯。
 class QARun(Base):
     __tablename__ = "qa_runs"
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -35,6 +36,7 @@ class QARun(Base):
     )
 
 
+# 逐条记录问答发生时的知识库范围，读取历史时据此检查当前权限。
 class QARunScope(Base):
     __tablename__ = "qa_run_scopes"
     tenant_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -42,7 +44,7 @@ class QARunScope(Base):
     knowledge_base_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     __table_args__ = (
         ForeignKeyConstraint(["tenant_id", "run_id"], ["qa_runs.tenant_id", "qa_runs.id"], ondelete="CASCADE"),
-        # No KB cascade: deleting a KB must never make a historical run less restricted.
+        # 知识库删除时不级联删除范围记录，以免放宽历史问答的访问限制。
         Index("ix_qa_run_scope_kb", "tenant_id", "knowledge_base_id", "run_id"),
     )
 

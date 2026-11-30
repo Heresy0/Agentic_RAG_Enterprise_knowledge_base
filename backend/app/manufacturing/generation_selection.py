@@ -48,7 +48,7 @@ def answer_schema(context):
 
 
 def lower_answer_plan(plan, context):
-    # Recheck selectors against this exact request; no schema instance carries authority.
+    # 按本次请求的上下文重新校验选择器，Schema 实例本身不赋予权限。
     selected = answer_schema(context).model_validate(plan.model_dump())
     sources = answer_sources(context)
     claims = [sources[row.source] if isinstance(row, SourceSelection) else row for row in selected.claims]

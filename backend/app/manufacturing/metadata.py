@@ -127,6 +127,7 @@ class ManufacturingMetadata(Contract):
                       (*self.source_anchors, *(rule.anchor for rule in self.rules))}.values())
 
 
+# 保存审核人、适用性标注及其对应的文档版本。选版时由 current_review 取出仍匹配当前文档的审核记录。
 class ManufacturingReview(Contract):
     revision: int = Field(ge=1, strict=True)
     state: Literal["draft", "reviewed"]

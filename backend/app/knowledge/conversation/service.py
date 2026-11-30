@@ -29,6 +29,7 @@ class ResolvedQuestion(BaseModel):
         return value
 
 
+# 根据近几轮对话将追问改成独立检索问题，需要时还会提出会话摘要更新。
 class ConversationResolver:
     """History resolves references, never serves as retrieved evidence."""
     def __init__(self, settings):
@@ -104,11 +105,13 @@ class ConversationResolver:
         return MemoryResolution.model_validate(draft)
 
 
+# 编排会话中的一次问答，将解析后的检索问题交给共享 AnswerService。
 class ConversationAnswerService:
     def __init__(self, answer_service, resolver):
         self.answer_service, self.resolver = answer_service, resolver
         self._settings = getattr(resolver, "_settings", getattr(answer_service, "_settings", None))
 
+    # 读取可用历史、解析并作答，成功后成对保存原问题和回答。返回回答及会话处理耗时。
     @audited_scope
     def answer(self, question, *, conversation_id, principal, scope, session, commit_success=None):
         question = question.strip()
@@ -139,6 +142,7 @@ class ConversationAnswerService:
                 retrieval_question = clean_followup_time(question, resolution.question)
                 originals = {t.turn_index: t.question for t in history}
                 originals[current_turn] = question
+                # 摘要依赖本轮范围和参与改写的历史范围，后续撤权时可据此失效。
                 deps = set(map(str, scope.knowledge_base_ids))
                 for turn in history:
                     deps.update(turn.authorized_knowledge_base_ids or [str(turn.knowledge_base_id)])
@@ -149,7 +153,7 @@ class ConversationAnswerService:
                     reason = clarification_reason(memory, resolution, question, retrieval_question)
                     outcome = 'clarification' if reason else 'updated'
                 except ValueError:
-                    # Never accept part of a malformed delta, or silently answer with lost constraints.
+                    # 有任何摘要更新不合法就拒绝整批更新，避免丢失条件后继续作答。
                     memory = state.model_copy(deep=True)
                     memory.dependency_ids = sorted(set(state.dependency_ids) | deps)
                     memory.incomplete = True
@@ -159,10 +163,10 @@ class ConversationAnswerService:
                 record_memory_event(outcome, len(memory.items), len({i.key for i in memory.items if i.status == 'conflicted'}))
             else:
                 retrieval_question = self.resolver.resolve(question, history)
-                # Keep a privacy checkpoint even while the summary feature is disabled.
+                # 关闭摘要功能期间仍保留用于隔离不可读历史的检查点。
                 if store.get(conversation_id).memory_json is not None:
                     memory = state
-            # Bound model output even when an injected/test resolver is used.
+            # 注入的解析器和测试替身也要遵守模型输出限制。
             retrieval_question = ResolvedQuestion(question=retrieval_question).question
             store.ensure_authorized(conversation_id, token)
             observe_resolution(retrieval_question)
@@ -178,7 +182,7 @@ class ConversationAnswerService:
             store.append(conversation_id, token, question, retrieval_question, result,
                          commit=commit_success is None, memory=memory, expected_cutoff=state.cutoff)
             if commit_success is not None:
-                # The QA route commits the completed turn and its audit event atomically.
+                # 问答路由在同一事务中提交会话轮次和审计事件。
                 commit_success(result)
             completed = True
             return result, context_ms
@@ -187,5 +191,5 @@ class ConversationAnswerService:
                 try:
                     store.release(conversation_id, token)
                 except Exception:
-                    # TTL recovers a lease even if the database is unavailable.
+                    # 即使数据库暂时不可用，租约也会在 TTL 到期后失效。
                     logger.exception("对话租约释放失败，conversation_id=%s", conversation_id)

@@ -19,8 +19,8 @@ class QuestionRequirement:
 
 
 def question_requirements(question: str, context=None) -> list[QuestionRequirement]:
-    # Conservative syntactic anchors, not domain-specific or semantic splitting.
-    # Keep any long tail together rather than dropping parts of the user's query.
+    # 按有限的句法边界确定问题锚点，不做领域或语义拆分。
+    # 问句较长时，将剩余部分合并，避免遗漏用户的问题。
     parts = [part.strip() for part in re.findall(r"[^？?；;\n]+[？?；;]?", question) if part.strip()]
     anchored = []
     for part in parts:
@@ -36,7 +36,7 @@ def question_requirements(question: str, context=None) -> list[QuestionRequireme
     if len(parts) > 8:
         parts = parts[:7] + ["\n".join(parts[7:])]
     anchors = [QuestionRequirement(f"Q{index}", text) for index, text in enumerate(parts, 1)]
-    # Planner suggestions remain visible, but never replace Q/E obligations.
+    # 保留规划器建议，但 Q/E 必答项仍须满足。
     from ..query_planner import current_query_plan
     plan = current_query_plan()
     planned = [QuestionRequirement(f"P{index}", row.question)

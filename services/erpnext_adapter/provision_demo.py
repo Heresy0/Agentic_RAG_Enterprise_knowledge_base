@@ -155,8 +155,8 @@ def execution_demo(output_path='/tmp/erpnext-execution-result.json'):
     submitted.submit()
     doc.reload()
     first = next(row for row in doc.operations if row.name == first.name)
-    # ERPNext's factory expects a transient job_card_qty on a mapping, not a
-    # persisted Work Order Operation document.
+    # ERPNext 的作业卡创建函数要求在临时映射中提供 job_card_qty，
+    # 因此先复制 Work Order Operation 的字段，再补上该值。
     row = frappe._dict(first.as_dict())
     row.job_card_qty = 3
     later = create_job_card(doc, row)

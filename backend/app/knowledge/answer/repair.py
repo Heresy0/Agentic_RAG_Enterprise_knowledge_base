@@ -77,8 +77,8 @@ def numeric_binding_supported(draft, errors, validator, context, question):
         return False
     from ...manufacturing.generation_selection import GroundedDraft
     if isinstance(draft, GroundedDraft):
-        # Eligibility only: preserve the new contract and server-owned facts.
-        # The actual repair must still pass the original per-claim bindings.
+        # 此处只判断能否修复，保留新输出约定和服务端确定的事实。
+        # 实际修复结果仍须逐条通过原有的结论绑定检查。
         probe = draft.model_copy(deep=True)
         for claim in probe.claims:
             if claim.claim_kind is None:
@@ -98,7 +98,7 @@ def preserves_facts(original, candidate):
 
 
 def preserves_decision_addition(original, candidate):
-    # Structured parsing may change the Pydantic subclass, not the facts.
+    # 结构化解析可能改变 Pydantic 子类，事实须保持一致。
     def bindings(claims):
         return [(c.text, c.citations, c.calculation, c.claim_kind) for c in claims]
     return (candidate.answerable == original.answerable and original.answerable
@@ -109,6 +109,7 @@ def preserves_decision_addition(original, candidate):
             and bindings(candidate.claims[1:]) == bindings(original.claims))
 
 
+# 依据校验错误修复草稿，处理引用和结构类问题时沿用本轮已授权的证据。
 class AnswerRepair:
     def __init__(self, settings: Settings, *, model_factory=ChatOpenAI, guard_factory=EvidenceAccess):
         self.settings, self.model_factory, self.guard_factory = settings, model_factory, guard_factory
@@ -119,7 +120,7 @@ class AnswerRepair:
             record_rag_event(dict(kind="repair", outcome="disabled", model_calls=0))
             return draft
         errors = list(validation.errors)
-        # Supplement only a fully valid positive draft; no refusal conversion.
+        # 只为已完全通过校验的可回答草稿补充结论，拒答不得转换成回答。
         decision_errors = direct_answer_errors(question, draft)
         decision_mode = bool(decision_errors and not [error for error in errors if error not in decision_errors])
         if decision_mode:
@@ -135,7 +136,7 @@ class AnswerRepair:
         if calculation_mode:
             candidate = normalize_calculations(candidate, context, question)
         allowed = {item.citation_id for item in [*context.items, *context.business_items]}
-        # Normalize only uniquely recognizable formatting; never guess a new ID.
+        # 只规范能唯一识别的引用格式，禁止推测新的引用 ID。
         for claim in candidate.claims:
             normalized = [identifier.strip().strip("[]【】").strip() for identifier in claim.citations]
             if normalized and all(identifier in allowed for identifier in normalized):
@@ -158,7 +159,7 @@ class AnswerRepair:
             return original
         try:
             guard.require()
-            # A changed/deleted document invalidates this draft; don't repair against stale text.
+            # 文档变更或删除后，此草稿即失效，修复必须基于当前原文。
             if not refresh_context():
                 record_rag_event(dict(kind="repair", outcome="evidence_changed", model_calls=0))
                 return original
@@ -192,7 +193,7 @@ class AnswerRepair:
                     verdict = schema.model_validate(response.model_dump() if isinstance(response, BaseModel) else response)
                     repaired = original.model_copy(deep=True)
                     repaired.claims.insert(0, verdict)
-                    # Index remapping only; no new coverage/facts are invented.
+                    # 这里只调整索引，不新增覆盖项或事实。
                     for row in repaired.coverage:
                         row.claim_indices = [index + 1 for index in row.claim_indices]
                 else:
@@ -203,6 +204,7 @@ class AnswerRepair:
             repaired = prepare_draft(repaired, context, schema=type(draft))
             if calculation_mode:
                 repaired = normalize_calculations(repaired, context, question)
+            # 返回修复稿前同时检查原事实、当前证据与完整输出契约。
             facts_valid = (preserves_decision_addition(original, repaired) if decision_mode else
                            verified_calculation_repair(original, repaired, context, question)
                            if calculation_mode else preserves_facts(original, repaired))
@@ -234,8 +236,8 @@ class AnswerRepair:
             schema = live_generation_schema(context)
             prompt_bytes += len(json.dumps(schema.model_json_schema()).encode('utf-8')) + 256
             output = self.settings.rag_repair_output_tokens
-            # This regenerates a whole answer, unlike a small citation repair.
-            # The shared call/token/time budget below bounds the full input.
+            # 此处重新生成完整回答，输入范围大于局部引用修复。
+            # 完整输入受共用的调用次数、Token 数和耗时预算限制。
             with budget.model_attempt(prompt_bytes=prompt_bytes, output_tokens=output) as remaining:
                 model = self.model_factory(model=self.settings.chat_model, base_url=self.settings.chat_base_url,
                     api_key=self.settings.chat_api_key, temperature=0, reasoning_effort='none', max_retries=0,

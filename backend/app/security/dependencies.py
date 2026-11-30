@@ -59,6 +59,7 @@ def get_current_principal(
     except TokenVerificationError as exc:
         raise _unauthorized(str(exc)) from exc
 
+    # sub 是本地账号的稳定绑定键，用户名变更无需重新开通权限。
     users = session.scalars(
         select(User).where(
             User.external_subject == claims.subject,

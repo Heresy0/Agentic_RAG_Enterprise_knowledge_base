@@ -70,4 +70,4 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_index(INDEX_NAME, table_name="document_chunks")
     op.drop_column("document_chunks", "keyword_text")
-    # Do not drop a shared extension that other tables may still use.
+    # 保留共享扩展，因为其他表可能仍在使用。

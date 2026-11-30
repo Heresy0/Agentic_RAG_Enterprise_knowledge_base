@@ -1,3 +1,4 @@
+# FastAPI 的应用入口。lifespan 为每个服务进程装配共享依赖，接口在执行请求时按需取得数据库会话。
 import logging
 
 from contextlib import ExitStack, asynccontextmanager
@@ -88,6 +89,7 @@ async def lifespan(app: FastAPI):
         #即使后续初始化失败，也释放连接池
         stack.callback(database_engine.dispose)
 
+        # API 启动时检查数据库、全文索引和向量库的可用性，结构初始化由部署流程负责。
         verify_database_connection(database_engine)
         verify_keyword_index(database_engine)
         vector_store = MilvusVectorStore(settings)
@@ -119,6 +121,7 @@ async def lifespan(app: FastAPI):
             create_session_factory(database_engine)
         )
 
+        # 单轮和多轮问答共享回答服务，多轮入口另外负责解析和保存会话上下文。
         retrieval_service = RetrievalService(
             settings=settings, vector_store=vector_store
         )

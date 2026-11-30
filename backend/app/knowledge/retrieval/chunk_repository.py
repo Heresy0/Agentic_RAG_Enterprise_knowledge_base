@@ -120,6 +120,7 @@ class ChunkRepository:
                  scope.knowledge_base_filter(DocumentChunk.knowledge_base_id),
                  KnowledgeDocument.status == "ready", published_predicate(), scope.document_filter()).execution_options(populate_existing=True)
 
+    # 按已有引用回查当前可见的子块，供提示构建前复核来源。
     def current_chunks(self, *, scope, expected):
         """Rehydrate a bounded evidence pool; retired versions cannot re-enter."""
         if not expected:
@@ -155,8 +156,8 @@ class ChunkRepository:
                 from ...manufacturing.scope import ManufacturingScopeChanged
                 raise ManufacturingScopeChanged("决定选版的原文不可用。")
             if anchor.parent_id or expand_parents:
-                # Resolve each citation anchor separately: two required children
-                # may share one parent, while keeping distinct citation IDs.
+                # 每个引用锚点分别解析。两个必需子块即使共用一个父块，
+                # 也保留各自的引用 ID。
                 parents = self.parent_chunks(scope=scope, expected={anchor.chunk_id: expected[anchor.chunk_id]})
                 expanded = parents[0] if parents else None
                 if anchor.parent_id and (expanded is None or expanded.metadata.get("parent_id") != anchor.parent_id):
@@ -187,6 +188,7 @@ class ChunkRepository:
         ).order_by(DocumentChunk.chunk_index).limit(5)).all()
         return [self._stored(c, d) for c, d in rows]
 
+    # 用命中的子块定位可用的父块上下文，保留该子块的引用锚点。
     def parent_chunks(self, *, scope, expected):
         """Resolve at most 32 current anchors to scoped, generation-bound parents.
 
@@ -296,6 +298,7 @@ class ChunkRepository:
         candidates = self._vector_store.search(scope=scope, generations=generations, vector=query_vector, limit=limit)
         if not candidates:
             return []
+        # Milvus 提供候选顺序，PostgreSQL 确认发布状态、授权范围、分块代次和正文。
         ids = [row.get("chunk_id") for row in candidates if isinstance(row.get("chunk_id"), str)]
         rows = self._session.execute(base.where(DocumentChunk.id.in_(ids))).all()
         authoritative = {chunk.id: (chunk, document) for chunk, document in rows}

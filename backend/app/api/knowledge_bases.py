@@ -1,3 +1,5 @@
+# 知识库和文档管理入口，包含资料上传、索引状态查询、引用预览和删除操作。
+# 文档发布与复核由 document_review 的接口负责。
 from fastapi import (
     APIRouter,
     Depends,
@@ -274,6 +276,7 @@ def preview_citation(
     page_start, page_end = chunk.metadata_json.get("page_start"), chunk.metadata_json.get("page_end")
     if parent_id is not None:
         repository = ChunkRepository(session)
+        # 用已授权的子块核对父块，确保预览仍指向这条引用绑定的索引内容。
         anchor = repository._stored(chunk, document)
         parents = repository.parent_chunks(scope=RetrievalScope(principal.tenant_id, knowledge_base_id=knowledge_base_id),
             expected={chunk.id:{**anchor.metadata, 'parent_id':parent_id}})

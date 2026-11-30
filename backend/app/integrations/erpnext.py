@@ -22,7 +22,7 @@ class ERPNextConfig(Contract):
     source_system_id: Identifier
     base_url: str = Field(min_length=1, max_length=500)
     company_plants: dict[Text, Identifier] = Field(min_length=1, max_length=20)
-    # This first integration is provisioned with this exact site timezone.
+    # 首期接入的 ERPNext 站点使用这里指定的时区。
     site_timezone: Literal['Asia/Shanghai'] = 'Asia/Shanghai'
     api_key: SecretStr = Field(repr=False)
     api_secret: SecretStr = Field(repr=False)
@@ -110,7 +110,7 @@ def operation_choices(raw):
 
 
 def selected_operation(raw, operation_id):
-    # Child row identity, not operation code: an operation may occur twice.
+    # 同一道工序可能重复出现，按子行 ID 区分具体记录。
     choices = operation_choices(raw)
     matches = [row for row in choices if row.operation_id == operation_id]
     if len(matches) != 1:
@@ -138,6 +138,7 @@ def job_card_choice(raw, work_order, operation, config):
 
 
 def execution_record(base, operation, card=None):
+    # 工序和作业卡的实际值留在各自字段，来源修订覆盖本次选定的完整层级。
     execution = ExecutionContext(operation_id=operation.operation_id,
         operation_actual_started_at=operation.actual_started_at, operation_start_precision=operation.actual_start_precision,
         operation_status=operation.status, **(dict(job_card_id=card.job_card_id, job_card_actual_started_at=card.actual_started_at,
@@ -150,6 +151,7 @@ def execution_record(base, operation, card=None):
     return ExecutionWorkOrderRecord(**values)
 
 
+# 供 ERPNext 适配服务调用，只读获取 Work Order、工序子表和 Job Card，并转换成平台字段。
 class ERPNextClient:
     def __init__(self, config, *, transport=None):
         self.config = config
@@ -192,6 +194,7 @@ class ERPNextClient:
             raise MESError()
         return data, record
 
+    # 按选中的最深层级返回工单及所选子记录的字段。选择工序时用子表行 ID，工序编码用于规则匹配。
     async def read(self, work_order_id, plants, *, operation_id=None, job_card_id=None):
         data, base = await self._work_order(work_order_id, plants)
         if operation_id is None:
@@ -205,8 +208,8 @@ class ERPNextClient:
         card = job_card_choice(raw, data, operation, self.config)
         if card.job_card_id != job_card_id:
             raise MESError()
-        # Parent and child are separate REST reads. Recheck the parent once,
-        # without retries, before presenting the combined source revision.
+        # 父记录和子记录通过 REST 分别读取，返回组合后的来源修订前，
+        # 只复查一次父记录，复查失败时直接结束。
         fresh, current = await self._work_order(work_order_id, plants)
         if execution_record(base, operation).payload_sha256 != execution_record(current, selected_operation(fresh, operation_id)).payload_sha256:
             raise MESContextChanged()
@@ -223,6 +226,7 @@ class ERPNextClient:
         data, base = await self._work_order(work_order_id, plants)
         operation = selected_operation(data, operation_id)
         revision = execution_record(base, operation).source_revision
+        # 翻页沿用先前的工序修订，避免将两次读取的不同工序状态混到一份列表。
         if parent_revision is not None and parent_revision != revision:
             raise MESContextChanged()
         fields = ['name','work_order','operation_id','operation','company','production_item','actual_start_date','status','modified','docstatus']
@@ -245,8 +249,8 @@ class ERPNextClient:
             raise MESError()
         try:
             names = [row['name'] for row in data]
-            # ERPNext orders/filters with its database collation; Python's
-            # case-sensitive ordering would reject valid mixed-case names.
+            # 排序和筛选遵循 ERPNext 数据库的排序规则。
+            # 用 Python 区分大小写的规则复查顺序，可能误拒有效的混合大小写名称。
             if len(names) != len(set(names)) or after in names:
                 raise ValueError()
         except (KeyError, TypeError, ValueError):

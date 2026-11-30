@@ -28,7 +28,7 @@ def upgrade():
     )
     op.create_index("ix_vector_sync_jobs_claim", "vector_sync_jobs", ["status", "available_at", "created_at"])
     op.execute("UPDATE document_chunks SET vector_generation = md5(document_id::text || ':' || (SELECT version FROM documents WHERE id = document_id)::text)")
-    # Embeddings are copied losslessly before dropping the original column.
+    # 删除原列之前，先将嵌入向量无损复制到同步任务。
     op.execute("""
         INSERT INTO vector_sync_jobs (id, tenant_id, knowledge_base_id, document_id, operation, payload)
         SELECT md5('milvus-import:' || c.document_id::text)::uuid, c.tenant_id, c.knowledge_base_id, c.document_id, 'upsert',
@@ -41,8 +41,8 @@ def upgrade():
     op.alter_column("document_chunks", "vector_generation", nullable=False)
     op.drop_index("ix_document_chunks_embedding_hnsw", table_name="document_chunks")
     op.drop_column("document_chunks", "embedding")
-    # pg_search 0.25.11 declares a dependency on the vector extension.
-    # Keep that dependency installed; the application has no SQL vector storage/search.
+    # pg_search 0.25.11 声明依赖 vector 扩展。
+    # 保留这项扩展依赖，应用的向量存储与检索已移出 SQL。
 
 
 def downgrade():

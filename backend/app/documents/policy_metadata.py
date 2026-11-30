@@ -21,7 +21,7 @@ def parse_date(value):
 
 def extract_policy(text, title=""):
     text = unicodedata.normalize("NFKC", text)
-    # Separators include table cells; never treat review date as expiry.
+    # 分隔符兼容表格单元格，审核日期不参与有效期截止判断。
     def field(label, value):
         match = re.search(label + r"\s*[:|]?\s*" + value, text)
         return match.group(1).strip() if match else None
@@ -51,7 +51,7 @@ def extract_policy(text, title=""):
         policy.pop("effective_from")
         policy.pop("effective_to")
         policy["metadata_warning"] = "有效期冲突，需管理员核实"
-    # Topics refer to the document title, not incidental mentions in its body.
+    # 主题根据文档标题判断，忽略正文中偶然提到的话题。
     policy["topics"] = [label for label, pattern in (
         ("webhook", r"webhook"), ("api", r"API|开放平台"), ("travel", r"差旅|住宿")
     ) if re.search(pattern, title, re.I)]

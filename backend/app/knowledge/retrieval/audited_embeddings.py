@@ -42,4 +42,4 @@ class AuditedEmbeddings(Embeddings):
         finally:
             _stage.reset(token)
 
-    # Embeddings' default async methods run these audited sync methods in an executor.
+    # Embeddings 默认异步方法通过执行器运行这些带审计的同步方法。

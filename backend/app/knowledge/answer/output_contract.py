@@ -36,6 +36,7 @@ def reference_schema(context, *, claim_type=AnswerClaim, draft_type=EvidenceFirs
         claims=(list[model], Field(default_factory=list)))
 
 
+# 为当前上下文生成模型输出约束，区分文档引用与制造业务来源选择。
 def live_generation_schema(context):
     if context is not None and context.business_items:
         from ...manufacturing.generation_selection import answer_schema
@@ -62,10 +63,10 @@ def prepare_draft(result, context=None, *, schema=None):
         result = lower_answer_plan(result, context)
     schema = schema or (GroundedDraft if context is not None and context.business_items
                         else generation_schema(context))
-    # Wire enums/subclasses do not carry authority into the internal draft.
+    # 进入内部草稿前按当前约定重新校验，传输层的枚举和子类不提供可信依据。
     result = schema.model_validate(result.model_dump() if isinstance(result, BaseModel) else result)
-    # Unused diagnostic quotes and a redundant search request cannot turn a
-    # legitimate clarification into a refusal. Assertions still undergo validation.
+    # 清理未使用的诊断引文和冗余补查请求，避免将有效的澄清误判为拒答。
+    # 其余结论仍须接受校验。
     if any(row.status != "answered" and row.source_quote is not None for row in result.coverage):
         result = result.model_copy(update={"coverage": [
             row.model_copy(update={"source_quote": None}) if row.status != "answered" else row
@@ -78,8 +79,9 @@ def prepare_draft(result, context=None, *, schema=None):
     return result
 
 
+# 汇总证据校验、必答项覆盖和交互错误，供生成、修复与最终交付共用。
 def validate_output(draft, *, validator, context, question, coverage=None):
-    # Final supplements must not replace the first-pass coverage verdict.
+    # 最终补答须保留首次回答的覆盖判定。
     result = validator.validate(draft=draft, context=context, question=question, coverage=coverage)
     result.errors = list(dict.fromkeys([
         *result.errors, *result.coverage_errors,

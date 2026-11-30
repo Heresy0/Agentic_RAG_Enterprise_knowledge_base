@@ -1,53 +1,25 @@
+# 文档索引与查询共用的嵌入客户端和文件标识工具，问答编排入口在 answer_service。
+
 import hashlib
 from pathlib import Path
 
-from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_openai import OpenAIEmbeddings
 
 from ..config import Settings
 from ..db.models import EMBEDDING_DIMENSION
-from ..documents.document_splitter import split_docx
-from ..documents.pdf_splitter import split_pdf
-from ..documents.text_splitter import split_markdown, split_txt
 from .retrieval.audited_embeddings import AuditedEmbeddings
 
 
+# 索引服务用此版本判断是否可复用现有分块，切分规则变化时需同步更新。
 CHUNKING_VERSION = "structured-v7"
-
-
-def split_file(
-    file_path: str | Path,
-    *,
-    document_name: str | None = None,
-) -> list[Document]:
-    path = Path(file_path).resolve()
-    if not path.is_file():
-        raise FileNotFoundError(f"文件不存在：{file_path}")
-
-    if path.suffix.lower() == ".docx":
-        return split_docx(
-            path,
-            document_name=document_name,
-        )
-
-    if path.suffix.lower() == ".pdf":
-        return split_pdf(
-            path,
-            document_name=document_name,
-        )
-
-    if path.suffix.lower() in {".txt", ".md"}:
-        split = split_markdown if path.suffix.lower() == ".md" else split_txt
-        return split(path, document_name=document_name)
-
-    raise ValueError(f"暂不支持该文件类型：{path.suffix.lower()}")
 
 
 def create_embeddings(
     settings: Settings,
 ) -> Embeddings:
     """创建用于入库和查询的嵌入模型。"""
+    # 入库时先在应用内分块，关闭 SDK 的二次拆分，并由审计包装器记录调用。
     return AuditedEmbeddings(OpenAIEmbeddings(
         model=settings.embedding_model,
         openai_api_key=settings.chat_api_key,
@@ -78,6 +50,7 @@ def calculate_source_id(
     file_path: str | Path,
 ) -> str:
     """根据正式文件路径生成稳定的文档来源标识。"""
+    # 来源标识用于匹配同一位置的后续上传，内容是否变化由文件哈希判断。
     path = Path(file_path).resolve()
     return hashlib.sha256(
         str(path).lower().encode("utf-8")

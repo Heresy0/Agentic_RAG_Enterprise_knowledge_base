@@ -44,7 +44,7 @@ class QwenReranker(BaseReranker):
         with evidence_deadline(deadline):
             for attempt in range(2):
                 try:
-                    # Each physical attempt has its own permission/budget check and ledger event.
+                    # 每次实际调用尝试都单独检查权限与预算，并记录用量事件。
                     with ModelCall("rerank", self.model) as call:
                         return self._rerank(query=query, documents=documents, top_n=top_n, call=call)
                 except RerankError as exc:

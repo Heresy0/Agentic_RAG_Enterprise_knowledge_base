@@ -22,7 +22,7 @@ def _cells(line):
 
 
 def _clauses(text):
-    # Do not transform alternatives/exceptions into mandatory conjunctions.
+    # 备选条件和例外条款应保持原句，避免拆成必须同时满足的条件。
     if re.search(r'或|除非|否则|任一|至少一个', text):
         return [text]
     return [part.strip() for part in re.split(r'[，,；;]|并且|并|且', text) if part.strip()]
@@ -58,7 +58,7 @@ def condition_requirements(question, context):
             if not any(_ASK.search(segment) and re.search(pattern, segment, re.I) for segment in segments):
                 continue
             fields = [(name, value) for name, value in zip(header[1:], cells[1:]) if name in _HEADINGS]
-            # An empty recognized field may indicate clipped or incomplete evidence.
+            # 识别出的字段为空，可能表示证据被截断或缺失。
             if not fields or any(not value or '…' in value or '...' in value for _, value in fields):
                 continue
             candidates.setdefault(token.casefold(), []).append((label, fields, item.citation_id))
@@ -72,5 +72,5 @@ def condition_requirements(question, context):
         for name, value in fields:
             for clause in _clauses(value):
                 result.append(ConditionRequirement(f'{label}的{name}：{clause}', citation))
-    # Avoid silently dropping a subset of necessary conditions when the limit is hit.
+    # 超过上限时放弃展开，以免漏掉部分必要条件。
     return result if len(result) <= 16 else []

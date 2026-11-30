@@ -42,5 +42,5 @@ class ModelUsageScope(Base):
     )
     event_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     tenant_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
-    # Historical attribution survives deletion of a knowledge base; never broadens visibility.
+    # 删除知识库后保留历史用量归属，并维持原有的可见范围限制。
     knowledge_base_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)

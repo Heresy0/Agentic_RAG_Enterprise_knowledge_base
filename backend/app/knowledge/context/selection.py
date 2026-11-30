@@ -28,7 +28,7 @@ def source_key(document):
 
 
 def _body(document):
-    # Splitter wrappers/titles must not masquerade as operative statements.
+    # 判断是否含有实际规定时，先排除切分器添加的文档、章节和页码标记。
     return "\n".join(line for line in document.page_content.splitlines()
                      if not re.match(r"^(?:文档|章节|页码)[:：]", line.strip()))
 
@@ -48,21 +48,21 @@ def _facets(question):
 def _support(document, facet):
     body = _body(document)
     if facet.startswith('range:'):
-        # Match explicit intervals and units; do not infer equivalent units or
-        # copy a range from the question into the evidence.
+        # 从来源匹配明确写出的区间和单位。
+        # 禁止推断单位等价关系或把问题里的区间当作证据。
         if facet in _range_facets(str(document.metadata.get('section_path', ''))):
             return 2
         return int(facet in _range_facets(body))
     if facet == "cause":
         return int(bool(re.search(r"根因|因为|由于|导致|原因(?:是|为)|要求新增", body)))
-    # Completing an acceptance account/environment is not project acceptance.
+    # 判断项目是否验收时，排除仅完成验收账号或环境准备的表述。
     event = re.escape(facet.split(":", 1)[1]) + r"(?!账号|账户|环境|材料|准备|条件|脚本|记录|申请)"
     statements = re.split(r"[。；;,，\n]", body)
     scores = []
     for statement in statements:
         if not re.search(event, statement):
             continue
-        # Explicit non-completion is also evidence for an actual-status question.
+        # 明确写出的未完成状态也可以回答实际进展问题。
         actual = bool(re.search(
             rf"(?:签署|完成|通过|已于|已经|尚未|未能|未完成).{{0,30}}{event}"
             rf"|{event}.{{0,20}}(?:完成|通过|结束|尚未|未完成)", statement,
@@ -85,7 +85,7 @@ def select_context_chunks(documents, *, question, max_per_source):
     selected, reservations = set(), []
     for indices in groups.values():
         witnesses = []
-        # Only intervene when the source cap would actually discard candidates.
+        # 仅当来源限额会淘汰候选时，才为直接支持问题的证据预留位置。
         if len(indices) > max_per_source:
             for facet in facets:
                 witness = max(indices, key=lambda index: (_support(documents[index], facet), -index))
@@ -97,5 +97,5 @@ def select_context_chunks(documents, *, question, max_per_source):
         required = ([indices[0]] if max_per_source > 1 else []) + witnesses
         chosen = list(dict.fromkeys(required + indices))[:max_per_source]
         selected.update(chosen)
-    # Retain global rerank order among the chosen chunks; citations stay stable.
+    # 按全局重排的原顺序返回选中分块，保持引用稳定。
     return [doc for index, doc in enumerate(documents) if index in selected], reservations

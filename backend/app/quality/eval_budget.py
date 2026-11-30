@@ -10,6 +10,7 @@ class EvaluationStopped(RuntimeError):
     pass
 
 
+# 在整个评测任务中累计模型调用次数、计入预算的 token 和耗时，触及限制时中止后续执行。
 class EvaluationBudget:
     def __init__(self, limits, guard=lambda: None):
         self.limits, self.guard = limits, guard
@@ -27,6 +28,7 @@ class EvaluationBudget:
         except Exception:
             self.limited_by = "authorization_or_lease"
             raise EvaluationStopped(self.limited_by) from None
+        # 发请求前为本次调用预留额度，结束后按实际用量或预留值计入预算。
         if self.calls >= self.limits["max_model_calls"]: self.limited_by = "calls"
         elif self.charged_tokens + self.limits["reservation_tokens"] > self.limits["max_tokens"]: self.limited_by = "tokens"
         self.check()

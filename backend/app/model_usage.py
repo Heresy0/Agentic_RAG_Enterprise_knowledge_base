@@ -78,7 +78,7 @@ def normalize_usage(raw):
     output_details = raw.get("output_token_details", raw.get("completion_tokens_details")) or {}
     cached = _count(input_details.get("cache_read", input_details.get("cached_tokens"))) if isinstance(input_details, dict) else None
     reasoning = _count(output_details.get("reasoning", output_details.get("reasoning_tokens"))) if isinstance(output_details, dict) else None
-    # Inconsistent counts are not silently treated as billable truth.
+    # 用量计数不一致时，不将其作为计费依据。
     invalid = (inp is not None and out is not None and total is not None and inp + out != total
                or cached is not None and inp is not None and cached > inp
                or reasoning is not None and out is not None and reasoning > out
@@ -99,7 +99,7 @@ def estimate_cost(usage, price):
     if inp is None or out is None:
         return None
     cached = usage["cached_input_tokens"] or 0
-    # Missing cache detail is priced at the standard input rate; this is an estimate.
+    # 缺少缓存明细时按标准输入单价估算。
     if cached and "cached_input_per_million" not in price:
         return None
     return (Decimal(inp - cached) * Decimal(price["input_per_million"])
@@ -107,6 +107,7 @@ def estimate_cost(usage, price):
             + Decimal(out) * Decimal(price["output_per_million"])) / 1000000
 
 
+# 把模型调用登记为待结算账目，再根据调用结果结算用量和状态。
 class UsageSink:
     def __init__(self, factory):
         self.factory = factory
@@ -121,6 +122,7 @@ class UsageSink:
 
     def finish(self, event_id, tenant_id, values):
         with self.factory() as session:
+            # 已结算的事件保留原结果，只有待结算事件可以写入最终用量。
             result = session.execute(update(ModelUsageEvent).where(
                 ModelUsageEvent.id == event_id, ModelUsageEvent.tenant_id == tenant_id,
                 ModelUsageEvent.status == "pending",
@@ -141,6 +143,7 @@ class UsageContext:
     actor_external_subject: str | None = None
 
 
+# 把请求或任务的身份、可访问范围和归属标识交给下游模型调用，便于检索和生成共用同一份用量上下文。
 @contextmanager
 def usage_context(*, scope, session=None, settings=None, request_id=None, actor_user_id=None,
                   actor_external_subject=None, **links):
@@ -154,11 +157,11 @@ def usage_context(*, scope, session=None, settings=None, request_id=None, actor_
         return
     sink = None
     if session is not None and hasattr(session, "get_bind"):
-        # A fresh Engine session, NOT the request session/connection: business rollback must not erase usage.
+        # 通过数据库引擎另开会话提交用量，避免业务事务回滚时丢失记录。
         bind = session.get_bind()
         from sqlalchemy.engine import Engine
-        # SQLite in-memory tests can share one connection; independent commits there
-        # would accidentally commit the business transaction. Production is PostgreSQL.
+        # SQLite 内存测试可能共用同一个连接，此时单独提交用量
+        # 会误提交业务事务。生产环境使用 PostgreSQL。
         if isinstance(bind, Engine) and bind.dialect.name == "postgresql":
             sink = UsageSink(sessionmaker(bind=bind, expire_on_commit=False))
     context = UsageContext(scope, request_id or uuid4().hex, actor_user_id, sink,
@@ -216,6 +219,7 @@ def _failure_details(error):
                 provider_request_id=request_id)
 
 
+# 每次调用尝试对应一个事件，同一阶段的重试单独计账。
 class ModelCall:
     def __init__(self, stage, model, provider="dashscope"):
         if stage not in STAGES:
@@ -256,7 +260,7 @@ class ModelCall:
 
     def observe(self, raw, provider_request_id=None):
         self.usage = normalize_usage(raw)
-        # Supplier ID only, never exception bodies, arbitrary response metadata or LangChain run IDs.
+        # 只保留供应商请求 ID，过滤异常正文、其他响应元数据和 LangChain 运行 ID。
         if isinstance(provider_request_id, str) and re.fullmatch(r"[\w.-]{1,128}", provider_request_id):
             self.provider_request_id = provider_request_id
 
@@ -313,7 +317,7 @@ def invoke_structured(model, messages, *, stage, model_name):
             if result.get("parsing_error") is not None:
                 raise result["parsing_error"]
             return result["parsed"]
-        # Injected models may not expose raw usage; explicitly unknown, never count as zero.
+        # 注入的模型可能不提供原始用量，此时明确标记为未知。
         return result
 
 

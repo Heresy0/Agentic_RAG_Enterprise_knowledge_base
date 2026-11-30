@@ -39,7 +39,7 @@ def _budget_coverage(draft, citation, rows):
         for index, (stage, start) in enumerate(groups):
             end = groups[index + 1][1] if index + 1 < len(groups) else len(sentence)
             region = sentence[start:end]
-            # Only affirmative, explicit capacities are eligible; alternatives stay unknown.
+            # 只采纳明确肯定的容量。存在备选值时，容量仍视为未知。
             capacity = _CAPACITY.search(region)
             prefix = sentence[max(0, start - 4):start]
             if not capacity or re.search(r'不|未|可能', prefix):
@@ -65,14 +65,14 @@ def _budget_coverage(draft, citation, rows):
     if shared and not re.search(r'跨[^。；\n]{0,12}共享', text):
         return 'unknown'
     if '共享' in rows['fusion'] and not shared:
-        return 'unknown'  # Negative sharing rules are not interpreted as affirmative sharing.
+        return 'unknown'  # 否定共享的规则不构成共享依据。
     return 'complete'
 
 
 def _cause_only_quote(question, quote):
     if re.search(r'耗时|时长|时间|多久|响应|影响|截止', question):
         return quote
-    # Drop only a trailing, explicitly labelled metrics sentence, not causal facts.
+    # 只移除末尾有明确指标标签的句子，保留因果事实。
     parts = re.split(r'(?<=。)', quote)
     cutoff = next((index for index, part in enumerate(parts)
                    if index and re.match(r'\s*(?:已确认的)?(?:首次响应|响应|停止重复提交|复核结束).*耗时', part)), None)
@@ -140,7 +140,7 @@ def _stage_tables(item):
         if header:
             stage = next((key for key, labels in _STAGES.items() if cells[0] in labels), None)
             if stage:
-                # Duplicate stages or very long/unknown budget rows are ambiguous.
+                # 阶段重复、预算行过长或容量不明时，无法确认该表的含义。
                 if stage in rows or len(line) > 400 or not _CAPACITY.search(cells[1]):
                     flush()
                     header = None
@@ -227,7 +227,7 @@ def complete_cited_incident_cause(question, draft, context):
            and _normalize(claim.text) in {_normalize(quote), _normalize('事件复盘原文的根因说明：' + quote)}
            for claim in draft.claims):
         return dict(kind='incident_cause', status='already_present')
-    # Clearly label the source paragraph, and cite its actual chunk, not an overview.
+    # 说明段落的来源，并引用包含该原文的实际分块。
     draft.claims.append(AnswerClaim(text='事件复盘原文的根因说明：' + quote,
                                     citations=[item.citation_id]))
     return dict(kind='incident_cause', status='appended', citation_id=item.citation_id)

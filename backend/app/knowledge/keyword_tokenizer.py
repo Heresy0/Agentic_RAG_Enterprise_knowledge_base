@@ -26,5 +26,5 @@ def tokenize_chinese(text: str) -> list[str]:
 
 
 def build_keyword_text(text: str) -> str:
-    # Keep repeated terms: term frequency participates in BM25 scoring.
+    # 保留重复词项，因为词频参与 BM25 评分。
     return " ".join(tokenize_chinese(text))

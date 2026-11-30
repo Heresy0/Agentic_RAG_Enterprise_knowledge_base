@@ -19,6 +19,7 @@ from .semantics import score_semantics
 from ..model_usage import summarize_usage, usage_context
 
 
+# 接收一个标注题目和一次执行轨迹，逐阶段计算证据覆盖和排序指标，可按需附上回答检查。
 def score_trace(case, trace, *, include_answer=False):
     stages = trace.get("stages", {})
     metrics = {stage: evidence_metrics(case["expected_evidence"], rows,
@@ -129,7 +130,7 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
     trace_stream = None
     try:
         if save_traces:
-            # Sensitive diagnostic files must never silently replace a prior run.
+            # 诊断文件可能包含敏感内容，保存时禁止静默覆盖旧运行产物。
             trace_stream = save_traces.open("x", encoding="utf-8")
         with create_session_factory(engine)() as session:
             principal = verified_principal(settings, session, token)
@@ -217,7 +218,7 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
                         snapshot = dict(trace.to_dict() if trace is not None else {}, error_type=type(exc).__name__)
                         records.append(score_trace(case, snapshot, include_answer=include_answer))
                     print(f"Evaluated {case['id']}", file=sys.stderr, flush=True)
-            # Business data is read-only; model usage commits use independent sessions.
+            # 业务数据只读，模型用量通过独立会话提交。
             session.rollback()
     finally:
         if trace_stream:

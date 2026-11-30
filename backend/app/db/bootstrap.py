@@ -141,6 +141,7 @@ def bootstrap_initial_tenant(
             user_id=user.id,
             role="manager",
         )
+        # 部门授权由成员继承，负责人通过下方个人授权获得管理权限。
         _ensure_department_grant(
             session,
             tenant_id=tenant.id,
