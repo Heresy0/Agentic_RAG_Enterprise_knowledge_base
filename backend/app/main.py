@@ -5,6 +5,12 @@ from contextlib import ExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 
+from redis import Redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
+
+from .documents.document_list_cache import DocumentListCache
+
 from .config import Settings
 from .knowledge.retrieval_service import RetrievalService
 from .knowledge.retrieval.keyword_repository import verify_keyword_index
@@ -116,6 +122,19 @@ async def lifespan(app: FastAPI):
         app.state.tenant_concurrency_limiter = (
             TenantConcurrencyLimiter(redis_client)
         )
+        app.state.document_list_cache = None
+        if settings.document_list_cache_redis_url:
+            cache_client = Redis.from_url(
+                settings.document_list_cache_redis_url,
+                socket_connect_timeout=0.1,
+                socket_timeout=0.1,
+                retry=Retry(NoBackoff(), 0),
+            )
+            stack.callback(cache_client.close)
+            app.state.document_list_cache = DocumentListCache(
+                cache_client,
+                namespace=settings.document_list_cache_namespace,
+            )
         app.state.database_engine = database_engine
         app.state.database_session_factory = (
             create_session_factory(database_engine)

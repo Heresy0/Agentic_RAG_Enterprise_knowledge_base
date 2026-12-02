@@ -317,6 +317,26 @@ class KnowledgeBase(TimestampMixin, Base):
         ),
     )
 
+class DocumentListRevision(Base):
+    """保存每个知识库当前的文档列表版本。"""
+
+    __tablename__ = "document_list_revisions"
+
+    tenant_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    knowledge_base_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+    )
+    revision: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "knowledge_base_id"],
+            ["knowledge_bases.tenant_id", "knowledge_bases.id"],
+            name="fk_document_list_revisions_knowledge_base",
+            ondelete="CASCADE",
+        ),
+    )
 
 class KnowledgeBaseDepartmentGrant(
     TimestampMixin,

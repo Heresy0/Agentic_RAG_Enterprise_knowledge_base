@@ -100,6 +100,31 @@ docker compose --env-file tmp/unified-workspace-portable/compose.env -f compose.
 
 质量Worker使用现有`--allow-model-calls`模式，会处理已排队且有预算授权的任务。迁移时先核对旧队列再启用，不为验证模板新建评测任务。API仍可按用户提问调用模型；模板不自动发问、索引或运行黄金题。
 
+## 可选文档列表缓存
+
+文档列表缓存默认关闭。启用前，先确认目标工作区的 PostgreSQL
+已应用 `4d2f7a9c1b60` 迁移，并准备一个该 API 可以访问的独立 Redis。
+
+只在需要启用的工作区配置。以通用工作区的 `knowledge.env` 为例：
+
+```dotenv
+DOCUMENT_LIST_CACHE_REDIS_URL=redis://document-list-cache:6379/0
+DOCUMENT_LIST_CACHE_NAMESPACE=dev-knowledge
+```
+
+将示例主机名替换为实际 Redis 地址。命名空间按部署和工作区区分。
+修改后按部署流程重新创建对应的 API 容器，使它读取新的环境变量。
+
+Prometheus 抓取该 API 的 `/metrics` 后，可以用下面的查询观察
+最近 30 分钟的命中、未命中、坏数据和 Redis 读取错误：
+
+```promql
+sum by (result) (increase(enterprise_document_list_cache_reads_total[30m]))
+```
+
+要关闭缓存，将对应工作区的 `DOCUMENT_LIST_CACHE_REDIS_URL` 置空，
+再重新创建对应的 API 容器。
+
 ## 本机现有部署
 
 本机已验收的统一部署使用源码`a995666`构建的同一镜像，后续main合并未重新部署。原三库、资料、权限、历史及旧容器备份保留，8005/8006停止常驻。既有环境仍使用忽略目录`tmp/unified-workspace-8000-20261114-r1/compose.json`，**本次不切换为上述模板**。

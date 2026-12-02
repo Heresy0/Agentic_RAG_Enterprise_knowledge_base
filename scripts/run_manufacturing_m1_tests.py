@@ -8,6 +8,8 @@ import subprocess
 import sys
 from uuid import uuid4
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from dotenv import dotenv_values
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
@@ -77,7 +79,8 @@ def main(argv=None, *, phase="m1"):
                 head=connection.scalar(text("SELECT version_num FROM alembic_version"))
                 version=connection.scalar(text("SHOW server_version_num"))
         finally: engine.dispose()
-        if head!="e9b2d4f60713": raise RuntimeError("独立测试数据库迁移头不符。")
+        expected_head = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini"))).get_current_head()
+        if head != expected_head: raise RuntimeError("独立测试数据库迁移头不符。")
         tests=subprocess.run([sys.executable,"-m","pytest",*STAGE_TESTS[phase],"-q","-o","addopts=",
             f"--junitxml={junit}"],cwd=ROOT,env=env)
         exit_code=tests.returncode

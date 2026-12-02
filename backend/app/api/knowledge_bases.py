@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from uuid import UUID, uuid4
 from typing import Annotated
 from datetime import datetime
+from redis.exceptions import RedisError
 
 from ..db.dependencies import get_database_session
 from ..db.models import (
@@ -23,6 +24,7 @@ from ..db.models import (
     KnowledgeBase,
     KnowledgeDocument,
     DocumentChunk,
+    DocumentListRevision,
 )
 from ..schemas import (
     AuditEventListResponse,
@@ -102,6 +104,41 @@ def _indexing_job_detail(
         updated_at=job.updated_at,
     )
 
+def _load_document_list(
+        session: Session,
+        *,
+        tenant_id: UUID,
+        knowledge_base_id: UUID,
+) -> KnowledgeDocumentListResponse:
+        documents = session.scalars(
+            select(KnowledgeDocument)
+            .where(
+                KnowledgeDocument.tenant_id == tenant_id,
+                KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+            )
+            .order_by(
+                KnowledgeDocument.updated_at.desc(),
+                KnowledgeDocument.id,
+            )
+        ).all()
+
+        return KnowledgeDocumentListResponse(
+            items=[
+                KnowledgeDocumentSummary(
+                    id=document.id,
+                    file_name=document.file_name,
+                    mime_type=document.mime_type,
+                    status=document.status,
+                    version=document.version,
+                    chunk_count=_document_chunk_count(document),
+                    created_at=document.created_at,
+                    updated_at=document.updated_at,
+                    publication=publication(document),
+                    quality=(document.metadata_json or {}).get("quality", {}),
+                )
+                for document in documents
+            ]
+        )
 
 @router.get(
     "",
@@ -172,6 +209,18 @@ def _document_chunk_count(
 
     return 0
 
+def _get_document_list_revision(
+        session: Session,
+        *,
+        tenant_id: UUID,
+        knowledge_base_id: UUID,
+) -> UUID | None:
+    return session.scalar(
+        select(DocumentListRevision.revision).where(
+            DocumentListRevision.tenant_id == tenant_id,
+            DocumentListRevision.knowledge_base_id == knowledge_base_id,
+        )
+    )
 
 @router.get(
     "/{knowledge_base_id}/documents",
@@ -179,6 +228,7 @@ def _document_chunk_count(
 )
 def list_knowledge_base_documents(
     knowledge_base_id: UUID,
+    request: Request,
     principal: Principal = Depends(
         get_current_principal
     ),
@@ -202,40 +252,50 @@ def list_knowledge_base_documents(
             detail=str(exc),
         ) from exc
 
-    documents = session.scalars(
-        select(KnowledgeDocument)
-        .where(
-            KnowledgeDocument.tenant_id
-            == principal.tenant_id,
-            KnowledgeDocument.knowledge_base_id
-            == knowledge_base_id,
-        )
-        .order_by(
-            KnowledgeDocument.updated_at.desc(),
-            KnowledgeDocument.id,
-        )
-    ).all()
+    tenant_id = principal.tenant_id
+    cache = getattr(request.app.state, "document_list_cache", None)
+    revision = None
+    cache_key = None
 
-    return KnowledgeDocumentListResponse(
-        items=[
-            KnowledgeDocumentSummary(
-                id=document.id,
-                file_name=document.file_name,
-                mime_type=document.mime_type,
-                status=document.status,
-                version=document.version,
-                chunk_count=_document_chunk_count(
-                    document
-                ),
-                created_at=document.created_at,
-                updated_at=document.updated_at,
-                publication=publication(document),
-                quality=(document.metadata_json or {}).get("quality", {}),
+    if cache is not None:
+        revision = _get_document_list_revision(
+            session,
+            tenant_id=tenant_id,
+            knowledge_base_id=knowledge_base_id,
+        )
+        if revision is not None:
+            cache_key = cache.key(
+                tenant_id=tenant_id,
+                knowledge_base_id=knowledge_base_id,
+                revision=revision,
             )
-            for document in documents
-        ]
+            try:
+                cached = cache.get(cache_key)
+            except RedisError:
+                cache_key = None
+            else:
+                if cached is not None:
+                    return cached
+
+    result = _load_document_list(
+        session,
+        tenant_id=tenant_id,
+        knowledge_base_id=knowledge_base_id,
     )
 
+    if cache is not None and cache_key is not None:
+        current_revision = _get_document_list_revision(
+            session,
+            tenant_id=tenant_id,
+            knowledge_base_id=knowledge_base_id,
+        )
+        if current_revision == revision:
+            try:
+                cache.set(cache_key, result)
+            except RedisError:
+                pass
+
+    return result
 
 @router.get("/{knowledge_base_id}/documents/{document_id}/chunks/{chunk_id}", response_model=CitationPreview)
 def preview_citation(
