@@ -1,6 +1,8 @@
 # SOPilot前端工作空间
 
-当前8000运行简洁版前端及灰紫折带 Logo（源码 `8ee874e`，镜像 `frontend-20261118-ribbon-r1`）。本机启动用原 `tmp/unified-workspace-8000-20261114-r1/compose.json` 加 `tmp/sopilot-ribbon-deploy-20261118-r1/compose.override.json`。退回上一版应用，使用 `tmp/frontend-quiet-deploy-20261118-r1/compose.override.json`。上一轮完整简洁版验收见[部署记录](reports/frontend-quiet-deploy-20261118-r1.md)。
+2026-12-04，8000 更新作业指导布局。「询问 SOPilot」紧接指导正文，右侧适用文件保持展开。窄屏依次展示正文、问答和来源。镜像 `frontend-20261204-guidance-r1` 基于灰紫折带 Logo 版，仅替换 `index.html` 和 `styles.css`。三个应用容器健康，通用、ERP 和 MES 的 15 项 HTTP 检查通过，覆盖页面与样式哈希、工作区前缀、就绪状态和未登录访问控制。长资料列表的布局以模拟数据目视验证。
+
+本机启动使用 `tmp/unified-workspace-8000-20261114-r1/compose.json` 加 `tmp/guidance-compact-deploy-20261204-r1/compose.override.json`。若需回退应用容器，将覆盖文件换为 `tmp/sopilot-ribbon-deploy-20261118-r1/compose.override.json`，对 `knowledge erp mes` 执行 `up -d --no-deps --pull never`。前一轮简洁版的完整验收见[部署记录](reports/frontend-quiet-deploy-20261118-r1.md)。
 
 过程记录：[交互第一轮](reports/frontend-task-flow-20261117-r1.md)、[文档与管理交互](reports/frontend-management-flow-20261117-r1.md)、[文档视觉](reports/document-center-visual-preview-20261117-r1.md)、[问答与作业指导视觉](reports/qa-guidance-visual-preview-20261117-r1.md)。8788仅独立演示。
 
