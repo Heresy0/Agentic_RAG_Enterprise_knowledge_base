@@ -41,6 +41,7 @@ from ..security.business_scope import BusinessAuthorizationDenied
 from ..security.dependencies import get_current_principal
 from ..security.principal import Principal
 from .qa import rate_limit_headers, concurrency_headers
+from .shared_manufacturing_library import refresh_shared_library
 
 router = APIRouter(prefix="/api/manufacturing", tags=["manufacturing"])
 logger = logging.getLogger(__name__)
@@ -329,6 +330,7 @@ async def manufacturing_qa(payload: ManufacturingExecutionQuestion, request: Req
             if lease is None: raise ConcurrencyLimiterUnavailable("缺少并发租约。")
             response.headers.update(concurrency_headers(concurrent))
             fields = dict(run_id=None, snapshot_status="not_observed")
+            check_shared = refresh_shared_library(request, principal.tenant_id, scope.knowledge_base_ids)
             with maintain_concurrency_lease(limiter, lease, lease_seconds=request.app.state.settings.qa_concurrency_lease_seconds) as check:
                 with usage_context(scope=scope, session=session, settings=request.app.state.settings,
                     request_id=identifier, actor_user_id=principal.user_id, actor_external_subject=principal.external_subject,
@@ -336,6 +338,12 @@ async def manufacturing_qa(payload: ManufacturingExecutionQuestion, request: Req
                         enabled=getattr(request.app.state.settings, "qa_snapshots_enabled", True)) as observation:
                     def commit(result, selected_scope, snapshot):
                         check()
+                        if check_shared is not None:
+                            try:
+                                check_shared()
+                            except HTTPException:
+                                session.rollback()
+                                raise
                         if observation is not None:
                             run = save_run(session, run_id=UUID(identifier), request_id=identifier, principal=principal,
                                 scope=selected_scope, question=payload.question, result=result, capture=observation,

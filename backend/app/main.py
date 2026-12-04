@@ -26,6 +26,7 @@ from .db.session import (
     create_session_factory,
     verify_database_connection,
 )
+from .documents.shared_manufacturing_library import SharedManufacturingLibrary
 from .api.document_review import router as document_review_router
 from .api.knowledge_bases import (
     router as knowledge_base_router,
@@ -118,6 +119,14 @@ async def lifespan(app: FastAPI):
         app.state.database_session_factory = (
             create_session_factory(database_engine)
         )
+        app.state.shared_manufacturing_library = None
+        if settings.shared_manufacturing_source_url:
+            source_engine = create_database_engine(settings.shared_manufacturing_source_url)
+            stack.callback(source_engine.dispose)
+            app.state.shared_manufacturing_library = SharedManufacturingLibrary(
+                create_session_factory(source_engine), settings.shared_manufacturing_kb_ids,
+                settings.shared_manufacturing_source_storage_dir,
+            )
 
         retrieval_service = RetrievalService(
             settings=settings, vector_store=vector_store

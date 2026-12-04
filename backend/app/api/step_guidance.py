@@ -17,6 +17,7 @@ from ..manufacturing.step_guidance import GuidanceInput,target_data
 from ..manufacturing.metadata import current_review
 from ..manufacturing.scope import ManufacturingScopeChanged
 from ..integrations.mes import MESContextChanged,MESSelectionUnavailable
+from .shared_manufacturing_library import refresh_shared_library
 
 router=APIRouter()
 PATH='/work-orders/{work_order_id}/batches/{batch_id}/steps/{step_id}/guidance-mapping'
@@ -67,6 +68,7 @@ async def mapping_candidates(work_order_id:Identifier,batch_id:Identifier,step_i
         BusinessAuthorizationService(session).require_current(principal=principal,scope=review_scope)
         if not review_scope.contains_record(context.record):raise BusinessAuthorizationDenied()
         scope=AuthorizationService(session).require_retrieval_scope(principal=principal,knowledge_base_id=knowledge_base_id)
+        check_shared = refresh_shared_library(request, principal.tenant_id, scope.knowledge_base_ids)
         from ..manufacturing.scope import catalog_rows
         values=[]
         for doc in catalog_rows(session,scope):
@@ -77,6 +79,8 @@ async def mapping_candidates(work_order_id:Identifier,batch_id:Identifier,step_i
                 except (ValueError,ManufacturingScopeChanged):continue
                 values.append(dict(document_id=str(doc.id),document_code=data.document_code,business_revision=data.business_revision,
                     operation_code=code,document_version=doc.version))
+        if check_shared is not None:
+            check_shared()
         return dict(items=values,source_revision=context.record.source_revision)
 
 
@@ -88,11 +92,13 @@ async def save_mapping(work_order_id:Identifier,batch_id:Identifier,step_id:Iden
     with manufacturing_operation(session,identifier):
         connector=connector_for(request,principal);review_scope=authorized(session,principal,knowledge_base_id,connector)
         context=None
+        check_shared = None
         if payload.state!='withdrawn':
             access=WorkOrderAccessService(session,connector)
             context=await access.read_context(principal=principal,work_order_id=work_order_id,batch_id=batch_id,step_id=step_id,
                 expected_source_revision=payload.expected_source_revision)
             if not review_scope.contains_record(context.record):raise BusinessAuthorizationDenied()
+            check_shared = refresh_shared_library(request, principal.tenant_id, {knowledge_base_id})
         session.scalar(select(Tenant).where(Tenant.id==principal.tenant_id).with_for_update())
         plants={context.record.plant_code} if context is not None else review_scope.plant_codes
         previous=session.scalar(query(principal,knowledge_base_id,connector.config.source_system_id,work_order_id,batch_id,step_id,plants).limit(1).execution_options(populate_existing=True))
@@ -116,6 +122,8 @@ async def save_mapping(work_order_id:Identifier,batch_id:Identifier,step_id:Iden
             plant=context.record.plant_code
         authorized(session,principal,knowledge_base_id,connector)
         BusinessAuthorizationService(session).require_current(principal=principal,scope=review_scope)
+        if check_shared is not None:
+            check_shared()
         value=dict(data=data,review_note=payload.review_note.strip())
         row=Revision(tenant_id=principal.tenant_id,knowledge_base_id=knowledge_base_id,source_system_id=connector.config.source_system_id,
             plant_code=plant,work_order_id=work_order_id,batch_id=batch_id,step_id=step_id,revision=payload.expected_revision+1,
