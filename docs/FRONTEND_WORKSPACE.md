@@ -1,6 +1,8 @@
 # SOPilot前端工作空间
 
-2026-12-04，8000 更新作业指导布局。查询前收起指导正文，结果返回后展开；新对话输入框紧接「最近对话」。右侧适用文件继续展开。当前应用镜像为 `frontend-20261204-composer-r1`，本机启动、核验和回退入口见[本次部署记录](reports/guidance-composer-deploy-20261204-r1.md)。
+2026-12-05，8000 更新工作区切换。已登录用户切换通用、ERP 或 MES 时，目标工作区使用现有 PKCE 发起一次静默授权。Keycloak 会话失效后使用原登录入口。当前应用镜像为 `frontend-20261205-sso-r1`，本机启动、核验和回退入口见[工作区静默登录部署记录](reports/workspace-silent-sso-deploy-20261205-r1.md)。
+
+查询前收起指导正文，结果返回后展开；新对话输入框紧接「最近对话」，右侧适用文件继续展开。见[作业指导布局部署记录](reports/guidance-composer-deploy-20261204-r1.md)。
 
 过程记录：[交互第一轮](reports/frontend-task-flow-20261117-r1.md)、[文档与管理交互](reports/frontend-management-flow-20261117-r1.md)、[文档视觉](reports/document-center-visual-preview-20261117-r1.md)、[问答与作业指导视觉](reports/qa-guidance-visual-preview-20261117-r1.md)。8788仅独立演示。
 

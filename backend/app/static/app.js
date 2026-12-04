@@ -1075,5 +1075,15 @@ async function init() {
   updateControls(); await checkHealth();
   setInterval(checkHealth, 60000);
 }
-$("workspace-switch").addEventListener("change", event => location.assign(event.target.value));
+$("workspace-switch").addEventListener("change", async event => {
+  const select = event.currentTarget;
+  if (!state.auth || select.disabled) return;
+  select.disabled = true;
+  try {
+    await state.auth.switchWorkspace(select.value);
+  } finally {
+    select.value = (state.config.base_path || "") + "/";
+    select.disabled = false;
+  }
+});
 init();
