@@ -145,9 +145,7 @@ function clearConversation({ preserveWorkContext = false } = {}) {
   $("question").value = "";
   state.guidanceRequested = false;
   $("guidance-binding").textContent = "选择工单，查看适用资料与作业要求";
-  const empty = element("div", undefined, "empty-state");
-  empty.append(element("h3", "从当前工单开始"), element("p", "选择工单与执行层级，再点击“查询作业要求”。回答将保留原文引用，执行情况请另行核对。"));
-  $("guidance-content").replaceChildren(empty);
+  $("guidance-content").replaceChildren();
   if (!preserveWorkContext) for (const id of ["work-model", "work-process", "work-date", "work-order"]) $(id).value = "";
 }
 function renderBases() {
