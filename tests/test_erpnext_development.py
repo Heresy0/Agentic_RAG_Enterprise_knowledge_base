@@ -10,7 +10,7 @@ from scripts import accept_erpnext_development as runner
 from backend.app.manufacturing.execution_contracts import observed_context
 from backend.app.manufacturing.answer_context import ManufacturingAnswerContext, business_citation
 from backend.app.manufacturing.service import public_context
-from backend.app.integrations.erpnext import project_work_order, selected_operation, job_card_choice, execution_record
+from erpnext_reference import project_work_order, selected_operation, job_card_choice, execution_record
 from test_erpnext_adapter import config
 from test_erpnext_execution import ERPGraph
 

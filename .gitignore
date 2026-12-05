@@ -69,6 +69,7 @@ tmp/
 /.codex-remote-attachments/
 /prototypes/
 /MANUFACTURING_RAG_INTERVIEW_CHEATSHEET.md
+/项目面试问答.md
 /scripts/build_interview_handbook.py
 
 # Reproducible local copies for the unified 50-document evaluation corpus.

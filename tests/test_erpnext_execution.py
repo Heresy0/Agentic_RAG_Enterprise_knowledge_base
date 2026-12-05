@@ -16,7 +16,7 @@ from backend.app.integrations.mes_contracts import MESSourceConfig
 from backend.app.manufacturing.execution_contracts import (ExecutionWorkOrderRecord, ExecutionWorkOrderContext,
     ManufacturingExecutionQuestion, context_from_payload)
 from backend.app.manufacturing.contracts import WorkOrderRecord, ManufacturingQuestion
-from services.erpnext_adapter.app import create_app
+from erpnext_reference import create_app
 
 
 class ERPGraph:
