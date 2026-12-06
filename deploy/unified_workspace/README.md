@@ -125,6 +125,26 @@ sum by (result) (increase(enterprise_document_list_cache_reads_total[30m]))
 要关闭缓存，将对应工作区的 `DOCUMENT_LIST_CACHE_REDIS_URL` 置空，
 再重新创建对应的 API 容器。
 
+## 可选的制造共享知识库
+
+ERP 负责审核、发布和索引，MES 查询同一批已发布的制造资料。启用后，MES 将 ERP 的共享文档和分块投影为本库只读记录，复用原有的知识库列表、检索、引用预览及步骤映射。原件由 ERP 的文档卷提供，MES 以只读方式挂载。
+
+1. 在隔离的 ERP、MES 数据库中选定共享知识库。两边须已有相同的租户及知识库 UUID，并分别核对文档访问授权及工厂业务授权。已复制的演示库可以沿用相同 ID。同步范围按知识库划定，首批可选择包含 HC-A17 指导书、变更通知及首件检验规范的库。
+2. 在私有 `mes.env` 中填写示例文件的三项共享库设置。`MANUFACTURING_SHARED_LIBRARY_SOURCE_DATABASE_URL` 使用 ERP PostgreSQL 的只读账号，授予连接、schema 使用及 `knowledge_bases`、`documents`、`document_chunks`、`document_parents` 四张表的查询权限。`MANUFACTURING_SHARED_LIBRARY_KB_IDS` 填逗号分隔的共享库 UUID。`MANUFACTURING_SHARED_LIBRARY_SOURCE_STORAGE_DIR` 使用附加模板提供的 `/app/shared-manufacturing-documents`。
+3. ERP 和 MES 使用同一个 Milvus 集合及同一嵌入配置。只为 ERP 发布方配置该集合的写凭据。索引 Worker 的向量清理以 ERP 数据库为准，因此启用它前要确认集合里的存量向量均由 ERP 管理。若已有 ERP 索引 Worker，沿用该 Worker。
+
+从仓库根目录将 [共享库附加模板](compose.shared-manufacturing.yaml) 加在根 `compose.unified.yaml` 后面。相对路径仍从仓库根目录解析。下面的命令适用于已准备好应用镜像的隔离试点。先检查配置，再启动服务。
+
+```powershell
+$sharedComposeArgs = @('--env-file', 'tmp/unified-workspace-portable/compose.env', '-f', 'compose.unified.yaml', '-f', 'deploy/unified_workspace/compose.shared-manufacturing.yaml')
+docker compose @sharedComposeArgs config --quiet
+docker compose @sharedComposeArgs up -d --pull never
+```
+
+如试点还需启动 ERP 索引 Worker，在私有目录准备专用 `erp-worker.token`，然后在同一条命令的 `up` 前加 `--profile shared-manufacturing`。ERP 的 Python Worker 处理 ERP 队列的索引和删除。通用工作区的 Worker 使用自己的数据库和集合，按 [Go 向量删除 Worker](../../services/vector_sync_worker_go/README.md) 的方式切换通用队列消费。
+
+在现有 ERP 页面发布资料后，用两边的问答分别核对引用是否指向同一文档版本、在制工单是否仍按规则选版，以及撤回后是否都停止用于新问答。企业制度确需用于工单时，可将经批准的原文条款作为受控资料上传到 ERP 的共享库，在正文中标记企业文件编号、版本、条款位置及适用范围。原文件换版或撤回时，发布负责人同步复核或撤回摘录。
+
 ## 本机现有部署
 
 本机已验收的统一部署使用源码`a995666`构建的同一镜像，后续main合并未重新部署。原三库、资料、权限、历史及旧容器备份保留，8005/8006停止常驻。既有环境仍使用忽略目录`tmp/unified-workspace-8000-20261114-r1/compose.json`，**本次不切换为上述模板**。
