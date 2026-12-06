@@ -22,11 +22,15 @@ class VectorSyncService:
     def __init__(self, session, store):
         self.session, self.store = session, store
 
-    def run_once(self):
+    def run_once(self, *, delete_enabled=True):
         now = datetime.now(timezone.utc)
-        job = self.session.scalar(select(VectorSyncJob).where(
+        query = select(VectorSyncJob).where(
             VectorSyncJob.status == "queued", VectorSyncJob.available_at <= now,
-        ).order_by(VectorSyncJob.created_at, VectorSyncJob.id).limit(1).with_for_update(skip_locked=True))
+        )
+        if not delete_enabled:
+            query = query.where(VectorSyncJob.operation == "upsert")
+        job = self.session.scalar(query.order_by(VectorSyncJob.created_at, VectorSyncJob.id)
+                                  .limit(1).with_for_update(skip_locked=True))
         if job is None:
             self.session.rollback()
             return False

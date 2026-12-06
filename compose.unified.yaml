@@ -104,13 +104,15 @@ services:
 
   index_worker:
     <<: *app
-    profiles: [workers]
+    image: ${UNIFIED_INDEX_WORKER_IMAGE:-${UNIFIED_IMAGE:-enterprise-knowledge-api:unified-local}}
+    profiles: [workers, vector-sync-go]
     env_file:
       - {path: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/common.env", format: raw}
       - {path: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/knowledge.env", format: raw}
     environment:
       <<: *environment
       MILVUS_WORKER_TOKEN_FILE: /run/secrets/milvus_worker_token
+      VECTOR_SYNC_DELETE_ENABLED: ${VECTOR_SYNC_DELETE_ENABLED:-true}
     command: [python, scripts/run_indexing_worker.py]
     volumes:
       - knowledge_documents:/app/data/documents
@@ -125,6 +127,35 @@ services:
       retries: 3
     depends_on:
       knowledge: {condition: service_healthy}
+
+  vector_sync_worker:
+    profiles: [vector-sync-go]
+    image: ${VECTOR_SYNC_GO_IMAGE:-enterprise-vector-sync-worker:unified-local}
+    build:
+      context: ./services/vector_sync_worker_go
+    restart: "on-failure:3"
+    networks: [dependencies]
+    env_file:
+      - {path: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/vector-sync-go.env", format: raw, required: false}
+    environment:
+      VECTOR_SYNC_DELETE_ENABLED: ${VECTOR_SYNC_DELETE_ENABLED:-true}
+      VECTOR_SYNC_MILVUS_TOKEN: ""
+      VECTOR_SYNC_MILVUS_TOKEN_FILE: /run/secrets/milvus_worker_token
+    secrets:
+      - {source: knowledge_worker_token, target: milvus_worker_token}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ "$${VECTOR_SYNC_DELETE_ENABLED}" != false ]; then
+          echo "Set VECTOR_SYNC_DELETE_ENABLED=false for the Go delete worker" >&2
+          exit 78
+        fi
+        exec /usr/local/bin/vector-sync-worker "$$@"
+      - vector-sync-worker
+    command: [--run]
+    depends_on:
+      index_worker: {condition: service_healthy}
 
   quality_worker:
     <<: *app
