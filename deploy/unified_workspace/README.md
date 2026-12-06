@@ -100,9 +100,9 @@ docker compose --env-file tmp/unified-workspace-portable/compose.env -f compose.
 
 质量Worker使用现有`--allow-model-calls`模式，会处理已排队且有预算授权的任务。迁移时先核对旧队列再启用，不为验证模板新建评测任务。API仍可按用户提问调用模型；模板不自动发问、索引或运行黄金题。
 
-## 可选 Go 向量删除监控
+## 可选 Go 向量同步监控
 
-启用 `vector-sync-go` 后，Go Worker 在依赖网络内通过 `vector-sync-worker:9091/metrics` 提供指标。使用现有 Prometheus 时，将 `UNIFIED_DEPENDENCY_NETWORK` 设置为它已经加入、且可访问 PostgreSQL 和 Milvus 的 Docker 网络。本机基础 Compose 的这条网络为 `enterprise_knowladge_default`。`9091` 仅供容器网络访问。
+启用 `vector-sync-go` 或下文的多工作区 Worker 路由后，Go Worker 在依赖网络内通过 `vector-sync-worker:9091/metrics` 提供指标。使用现有 Prometheus 时，将 `UNIFIED_DEPENDENCY_NETWORK` 设置为它已经加入、且可访问 PostgreSQL 和 Milvus 的 Docker 网络。本机基础 Compose 的这条网络为 `enterprise_knowladge_default`。`9091` 仅供容器网络访问。
 
 根目录 `compose.yaml` 将 `monitoring/vector-sync-targets` 只读挂载给 Prometheus。作业 `enterprise-vector-sync-worker` 从该目录动态发现 JSON 目标。监控服务加载此配置后，在启用 Go Worker 的部署中复制目标示例。
 
@@ -111,6 +111,56 @@ Copy-Item monitoring/vector-sync-targets/vector-sync-worker.json.example monitor
 ```
 
 用 `up{job="enterprise-vector-sync-worker"}` 核对抓取状态。多个部署共享同一依赖网络时，把 JSON 里的目标改为对应 Go Worker 的唯一容器 DNS 名称。默认只保留 `.json.example`，没有活跃的 Go 抓取目标。停用 Go Worker 时，删除本地目标文件或将其内容设为 `[]`。
+
+## 可选的多工作区 Worker 路由
+
+[Worker 路由附加模板](compose.worker-routing.yaml)通过 `workers` profile 启动两个进程。Python `index_worker` 按路由消费文档索引任务和读取原件，Go `vector_sync_worker` 消费相同写路由的向量写入和删除任务，并定期回收孤儿向量。两个进程读取同一份只读挂载的 `WORKER_ROUTES_FILE`。质量评估使用独立的 `quality-evaluation` profile。
+
+1. 在私有目录复制 [环境示例](worker-routing.env.example) 为 `worker-routing.env`、[路由示例](worker-routes.example.json) 为 `worker-routes.json`。Python 启动检查使用 `worker-routing.env` 的 `DATABASE_URL`，模型配置仍来自 `common.env`。
+2. 按已有队列的租户、知识库 UUID、Milvus 地址和集合填写 `routes`。每条写路由必须设置 `database_url_file`。模板将 `knowledge-worker-db.url`、`erp-worker-db.url`、`mes-worker-db.url` 只读挂载到路由 JSON 所在目录，两进程都可以按相对文件名读取。每个文件包含一行带单一主机和数据库名的 PostgreSQL URL。使用已完成迁移的 schema，并通过 `options=-csearch_path%3Dworkspace_erp` 这样的连接选项指定 schema。两进程在每条新连接上都会核对任务表和文档表的归属。
+3. 同一个数据库队列中，一个 `(tenant_id, knowledge_base_id)` 只允许一条写路由。同一个物理 Milvus 集合也有相同约束，即使各路使用不同的 PostgreSQL schema。独立队列和独立集合可以分别索引相同范围。原件记录中的旧路径前缀填入 `source_document_storage_dir`，卷在 Python 容器内的路径填入 `document_storage_dir`。
+4. 在私有目录准备各工作区的 Milvus 读令牌及 `knowledge-worker.token`、`erp-worker.token`、`mes-worker.token`。Python 索引进程使用写令牌和三个独立的可写原件卷。Go 挂载路由、连接串和写令牌文件。启用质量进程时，它使用同样的原件路径、只读原件卷和各路读令牌。ERP/MES 实时质量评估使用各自的来源配置与注册文件，`worker-routing.env` 中的适配器只读令牌名称按配置中的 `token_env` 填写。确保挂载可由相应容器的非 root 用户读取，Go 容器使用 UID `10001`。
+
+ERP/MES 共用已有集合和租户知识库时，可保留 ERP 的写入归属，在 MES 路由设置 `"index_enabled": false`。质量进程仍可用 MES 的数据库和读令牌处理该路由的 `scopes`，该路由的索引和向量写入暂停。其他 ERP 归属的范围可登记到 MES 的 `quality_scopes`，前提是该范围属于同一 Milvus 地址和集合中的写路由。
+
+如果 MES 为仅质量路由且没有写令牌，从路由中删去 `milvus_worker_token_file`，再通过最后加载的私有覆盖文件省去两个进程的 MES 写令牌挂载。例如：
+
+```yaml
+services:
+  index_worker:
+    secrets: !override
+      - knowledge_api_token
+      - knowledge_worker_token
+      - erp_api_token
+      - erp_worker_token
+      - mes_api_token
+  vector_sync_worker:
+    secrets: !override
+      - knowledge_worker_token
+      - erp_worker_token
+```
+
+把路由模板放在基础模板和可选的共享制造模板之后，私有凭据覆盖文件再放在路由模板之后。路由模板关闭 Python 的向量队列和向量孤儿回收，启用 Go 全同步，并从组合中移除独立的 ERP 共享索引服务。构建完成后，先用原 Compose 入口停止当前处理重叠队列的索引、向量和质量 Worker，再启动路由组合。旧容器也需要显式停止。
+
+从仓库根目录配置和启动。Python Worker 使用 `UNIFIED_ROUTED_WORKER_IMAGE` 指定的镜像，Go Worker 使用 `VECTOR_SYNC_GO_IMAGE` 指定的镜像。以下命令假定 API 已启动，且切换前已确认现有队列的归属和依赖健康。
+
+```powershell
+$routedWorkerArgs = @('--env-file', 'tmp/unified-workspace-portable/compose.env', '-f', 'compose.unified.yaml', '-f', 'deploy/unified_workspace/compose.worker-routing.yaml', '--profile', 'workers')
+docker compose @routedWorkerArgs config --quiet
+if ($LASTEXITCODE -ne 0) { throw 'Worker 路由 Compose 配置无效' }
+docker compose @routedWorkerArgs build index_worker vector_sync_worker
+if ($LASTEXITCODE -ne 0) { throw 'Worker 镜像构建失败' }
+# 此处先按原部署入口停止占用相同队列的旧 Worker。
+docker compose @routedWorkerArgs up -d --wait --no-deps --pull never index_worker
+if ($LASTEXITCODE -ne 0) { throw 'Python 索引 Worker 未就绪' }
+docker compose @routedWorkerArgs up -d --no-deps --pull never vector_sync_worker
+if ($LASTEXITCODE -ne 0) { throw 'Go 向量同步 Worker 启动失败' }
+docker compose @routedWorkerArgs ps index_worker vector_sync_worker
+```
+
+需要处理质量任务时，单独执行 `docker compose @routedWorkerArgs --profile quality-evaluation up -d --no-deps --pull never quality_worker`。该进程沿用现有预算授权，处理已排队的质量任务。
+
+回退时先用路由组合停止 Go 和 Python 索引 Worker，同时停止已启用的路由质量 Worker。再用原 Compose 入口和原队列配置重新启动处理对应队列的服务。切回 Python 向量同步时，将原配置里的 `VECTOR_SYNC_ENABLED` 和 `VECTOR_SYNC_DELETE_ENABLED` 均恢复为 `true`。
 
 ## 可选文档列表缓存
 

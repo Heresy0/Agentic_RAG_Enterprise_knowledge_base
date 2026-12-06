@@ -17,16 +17,33 @@ import (
 const metricsNamespace = "enterprise_vector_sync_worker"
 
 type vectorWorkerMetrics struct {
-	registry    *prometheus.Registry
-	polls       *prometheus.CounterVec
-	lastPoll    prometheus.Gauge
-	jobAttempts *prometheus.CounterVec
-	jobDuration *prometheus.HistogramVec
+	registry       *prometheus.Registry
+	polls          *prometheus.CounterVec
+	lastPoll       prometheus.Gauge
+	jobAttempts    *prometheus.CounterVec
+	jobDuration    *prometheus.HistogramVec
+	orphanRuns     *prometheus.CounterVec
+	orphansDeleted prometheus.Counter
 }
 
 func newVectorWorkerMetrics() *vectorWorkerMetrics {
+	registry := newVectorMetricsRegistry()
+	return registerVectorWorkerMetrics(registry, registry)
+}
+
+func newVectorMetricsRegistry() *prometheus.Registry {
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	return registry
+}
+
+func newRoutedVectorWorkerMetrics(registry *prometheus.Registry, name string) *vectorWorkerMetrics {
+	return registerVectorWorkerMetrics(registry, prometheus.WrapRegistererWith(prometheus.Labels{"route": name}, registry))
+}
+
+func registerVectorWorkerMetrics(registry *prometheus.Registry, registerer prometheus.Registerer) *vectorWorkerMetrics {
 	m := &vectorWorkerMetrics{
-		registry: prometheus.NewRegistry(),
+		registry: registry,
 		polls: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: metricsNamespace, Name: "polls_total",
 			Help: "Queue polling iterations by outcome.",
@@ -44,18 +61,29 @@ func newVectorWorkerMetrics() *vectorWorkerMetrics {
 			Help:    "Elapsed time from job claim to committed job state.",
 			Buckets: []float64{0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 60},
 		}, []string{"operation"}),
+		orphanRuns: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: metricsNamespace, Name: "orphan_cleanup_runs_total",
+			Help: "Orphan vector cleanup runs by outcome.",
+		}, []string{"outcome"}),
+		orphansDeleted: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: metricsNamespace, Name: "orphan_generations_deleted_total",
+			Help: "Orphan vector generations deleted, including work completed before a cleanup error.",
+		}),
 	}
-	m.registry.MustRegister(m.polls, m.lastPoll, m.jobAttempts, m.jobDuration,
-		collectors.NewGoCollector(),
-		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	registerer.MustRegister(m.polls, m.lastPoll, m.jobAttempts, m.jobDuration, m.orphanRuns, m.orphansDeleted)
 
 	for _, outcome := range []string{"processed", "empty", "error"} {
 		m.polls.WithLabelValues(outcome)
 	}
-	for _, outcome := range []string{"succeeded", "retry", "failed"} {
-		m.jobAttempts.WithLabelValues("delete", outcome)
+	for _, operation := range []string{"delete", "upsert"} {
+		for _, outcome := range []string{"succeeded", "retry", "failed"} {
+			m.jobAttempts.WithLabelValues(operation, outcome)
+		}
+		m.jobDuration.WithLabelValues(operation)
 	}
-	m.jobDuration.WithLabelValues("delete")
+	for _, outcome := range []string{"success", "error"} {
+		m.orphanRuns.WithLabelValues(outcome)
+	}
 	return m
 }
 
@@ -77,9 +105,22 @@ func (m *vectorWorkerMetrics) recordAttempt(operation, outcome string, elapsed t
 	m.jobDuration.WithLabelValues(operation).Observe(elapsed.Seconds())
 }
 
+func (m *vectorWorkerMetrics) recordCleanup(deleted int, err error) {
+	outcome := "success"
+	if err != nil {
+		outcome = "error"
+	}
+	m.orphanRuns.WithLabelValues(outcome).Inc()
+	m.orphansDeleted.Add(float64(deleted))
+}
+
 func (m *vectorWorkerMetrics) handler() http.Handler {
+	return vectorMetricsHandler(m.registry)
+}
+
+func vectorMetricsHandler(registry *prometheus.Registry) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{}))
+	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
 	return mux
 }
 

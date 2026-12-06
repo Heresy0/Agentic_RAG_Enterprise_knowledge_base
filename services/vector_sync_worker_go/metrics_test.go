@@ -26,8 +26,10 @@ func TestVectorWorkerMetrics(t *testing.T) {
 		t.Fatalf("failed polling moved the timestamp from %s to %s", lastPoll, got)
 	}
 	m.recordAttempt("delete", "succeeded", 200*time.Millisecond)
-	m.recordAttempt("delete", "retry", time.Second)
-	m.recordAttempt("delete", "failed", 2*time.Second)
+	m.recordAttempt("upsert", "retry", time.Second)
+	m.recordAttempt("upsert", "failed", 2*time.Second)
+	m.recordCleanup(4, errors.New("sensitive Milvus error detail"))
+	m.recordCleanup(1, nil)
 
 	body := scrapeVectorMetrics(t, m)
 	for _, sample := range []string{
@@ -35,10 +37,13 @@ func TestVectorWorkerMetrics(t *testing.T) {
 		`polls_total{outcome="processed"} 1`,
 		`polls_total{outcome="error"} 1`,
 		`job_attempts_total{operation="delete",outcome="succeeded"} 1`,
-		`job_attempts_total{operation="delete",outcome="retry"} 1`,
-		`job_attempts_total{operation="delete",outcome="failed"} 1`,
-		`job_attempt_duration_seconds_count{operation="delete"} 3`,
-		`job_attempt_duration_seconds_sum{operation="delete"} 3.2`,
+		`job_attempts_total{operation="upsert",outcome="retry"} 1`,
+		`job_attempts_total{operation="upsert",outcome="failed"} 1`,
+		`job_attempt_duration_seconds_count{operation="upsert"} 2`,
+		`job_attempt_duration_seconds_sum{operation="upsert"} 3`,
+		`orphan_cleanup_runs_total{outcome="error"} 1`,
+		`orphan_cleanup_runs_total{outcome="success"} 1`,
+		`orphan_generations_deleted_total 5`,
 	} {
 		if !strings.Contains(body, metricsNamespace+"_"+sample+"\n") {
 			t.Errorf("scrape missing sample %s", sample)

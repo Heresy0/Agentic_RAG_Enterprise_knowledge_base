@@ -63,30 +63,32 @@ func TestProcessOnceUpdatesDeleteJobState(t *testing.T) {
 			if tt.waitForExpiry {
 				deleteTimeout = time.Millisecond
 			}
-			deleteVectors := func(ctx context.Context, filter string) error {
-				session.events = append(session.events, "delete")
-				if filter != processTestFilter {
-					t.Errorf("delete filter = %q", filter)
-				}
-				if _, ok := ctx.Deadline(); !ok {
-					t.Error("Milvus attempt had no deadline")
-				}
-				if tt.waitForExpiry {
-					<-ctx.Done()
-					return ctx.Err()
-				}
-				return tt.remoteErr
+			operations := vectorJobOperations{
+				delete: func(ctx context.Context, filter string) error {
+					session.events = append(session.events, "delete")
+					if filter != processTestFilter {
+						t.Errorf("delete filter = %q", filter)
+					}
+					if _, ok := ctx.Deadline(); !ok {
+						t.Error("Milvus attempt had no deadline")
+					}
+					if tt.waitForExpiry {
+						<-ctx.Done()
+						return ctx.Err()
+					}
+					return tt.remoteErr
+				},
+				recordAttempt: func(operation, outcome string, elapsed time.Duration) {
+					session.events = append(session.events, "record")
+					if operation != "delete" || outcome != tt.wantOutcome {
+						t.Errorf("recorded attempt = (%q, %q), want (delete, %q)", operation, outcome, tt.wantOutcome)
+					}
+					if elapsed < 0 || (tt.waitForExpiry && elapsed < deleteTimeout) {
+						t.Errorf("recorded attempt duration %v did not include the Milvus attempt", elapsed)
+					}
+				},
 			}
-			recordAttempt := func(operation, outcome string, elapsed time.Duration) {
-				session.events = append(session.events, "record")
-				if operation != "delete" || outcome != tt.wantOutcome {
-					t.Errorf("recorded attempt = (%q, %q), want (delete, %q)", operation, outcome, tt.wantOutcome)
-				}
-				if elapsed < 0 || (tt.waitForExpiry && elapsed < deleteTimeout) {
-					t.Errorf("recorded attempt duration %v did not include the Milvus attempt", elapsed)
-				}
-			}
-			done, err := processOnce(context.Background(), database, deleteVectors, deleteTimeout, recordAttempt)
+			done, err := processOnce(context.Background(), database, operations, deleteTimeout)
 			if err != nil || !done {
 				t.Fatalf("processOnce = (%t, %v)", done, err)
 			}
@@ -98,10 +100,10 @@ func TestProcessOnceUpdatesDeleteJobState(t *testing.T) {
 			if !slices.Equal(session.events, wantEvents) {
 				t.Fatalf("events = %v, want %v", session.events, wantEvents)
 			}
-			wantSQL := deleteSucceededSQL
-			wantArgs := []any{processTestJobID}
+			wantSQL := vectorSucceededSQL
+			wantArgs := []any{processTestJobID, "delete"}
 			if tt.wantStatus != "succeeded" {
-				wantSQL = deleteFailedSQL
+				wantSQL = vectorFailedSQL
 				wantArgs = append(wantArgs, tt.wantStatus, tt.wantErrorKind, tt.wantDelay)
 			}
 			if session.updateSQL != wantSQL || !slices.Equal(session.updateArgs, wantArgs) {
@@ -117,12 +119,33 @@ func TestProcessOnceRollsBackWithoutUpdatingWhenNoJobIsClaimed(t *testing.T) {
 	database := sql.OpenDB(session)
 	t.Cleanup(func() { database.Close() })
 
-	done, err := processOnce(context.Background(), database, func(context.Context, string) error {
+	done, err := processOnce(context.Background(), database, vectorJobOperations{delete: func(context.Context, string) error {
 		t.Error("Milvus was called without a claimed job")
 		return nil
-	}, time.Second, nil)
+	}}, time.Second)
 	if done || err != nil || !slices.Equal(session.events, []string{"begin", "claim", "rollback"}) {
 		t.Fatalf("processOnce = (%t, %v), events %v", done, err, session.events)
+	}
+}
+
+func TestProcessOnceRejectsClaimFromAnotherRoute(t *testing.T) {
+	session := newDeleteProcessTestDB(processTestPayload, 0)
+	session.scopeArgument = `[{"tenant_id":"00000000-0000-0000-0000-000000000001","knowledge_base_id":"00000000-0000-0000-0000-000000000099"}]`
+	database := sql.OpenDB(session)
+	t.Cleanup(func() { database.Close() })
+
+	done, err := processOnce(context.Background(), database, vectorJobOperations{
+		delete: func(context.Context, string) error {
+			t.Fatal("called Milvus for a job from an unowned route")
+			return nil
+		},
+		scopes: vectorScopes{{TenantID: "00000000-0000-0000-0000-000000000001", KnowledgeBaseID: "00000000-0000-0000-0000-000000000099"}},
+	}, time.Second)
+	if done || err == nil || err.Error() != "claimed a vector job outside the configured route" {
+		t.Fatalf("processOnce = (%t, %v), want out-of-route rejection", done, err)
+	}
+	if want := []string{"begin", "claim", "rollback"}; !slices.Equal(session.events, want) {
+		t.Fatalf("events = %v, want %v", session.events, want)
 	}
 }
 
@@ -143,14 +166,16 @@ func TestProcessOnceDoesNotReportUncommittedDelete(t *testing.T) {
 			database := sql.OpenDB(session)
 			t.Cleanup(func() { database.Close() })
 
-			deleteVectors := func(context.Context, string) error {
-				session.events = append(session.events, "delete")
-				return nil
+			operations := vectorJobOperations{
+				delete: func(context.Context, string) error {
+					session.events = append(session.events, "delete")
+					return nil
+				},
+				recordAttempt: func(operation, outcome string, _ time.Duration) {
+					t.Errorf("recorded an uncommitted %s attempt as %s", operation, outcome)
+				},
 			}
-			recordAttempt := func(operation, outcome string, _ time.Duration) {
-				t.Errorf("recorded an uncommitted %s attempt as %s", operation, outcome)
-			}
-			done, err := processOnce(context.Background(), database, deleteVectors, time.Second, recordAttempt)
+			done, err := processOnce(context.Background(), database, operations, time.Second)
 			wantEvents := []string{"begin", "claim", "delete", "update", tt.finalEvent}
 			if done || err == nil || !slices.Equal(session.events, wantEvents) {
 				t.Fatalf("processOnce = (%t, %v), events %v, want %v", done, err, session.events, wantEvents)
@@ -167,11 +192,11 @@ func TestProcessOnceRollsBackWhenOuterContextIsCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	done, err := processOnce(ctx, database, func(context.Context, string) error {
+	done, err := processOnce(ctx, database, vectorJobOperations{delete: func(context.Context, string) error {
 		session.events = append(session.events, "delete")
 		cancel()
 		return nil
-	}, time.Second, nil)
+	}}, time.Second)
 	if done || !errors.Is(err, context.Canceled) {
 		t.Fatalf("processOnce = (%t, %v), want cancellation", done, err)
 	}
@@ -188,13 +213,14 @@ func TestProcessOnceRollsBackWhenOuterContextIsCanceled(t *testing.T) {
 // deleteProcessTestDB implements just the database/sql protocol used by the
 // delete consumer. It records the transaction flow without a database service.
 type deleteProcessTestDB struct {
-	row        []driver.Value
-	events     []string
-	updateSQL  string
-	updateArgs []any
-	affected   int64
-	commitErr  error
-	rolledBack chan struct{}
+	row           []driver.Value
+	events        []string
+	scopeArgument string
+	updateSQL     string
+	updateArgs    []any
+	affected      int64
+	commitErr     error
+	rolledBack    chan struct{}
 }
 
 func newDeleteProcessTestDB(payload string, attemptCount int64) *deleteProcessTestDB {
@@ -206,6 +232,7 @@ func newDeleteProcessTestDB(payload string, attemptCount int64) *deleteProcessTe
 			"00000000-0000-0000-0000-000000000003",
 			payload,
 			attemptCount,
+			"delete",
 		},
 		affected: 1,
 	}
@@ -238,9 +265,14 @@ func (db *deleteProcessTestDB) Rollback() error {
 	return nil
 }
 
-func (db *deleteProcessTestDB) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+func (db *deleteProcessTestDB) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	db.events = append(db.events, "claim")
-	if query != claimDeleteSQL {
+	wantQuery, wantArgs := claimVectorSQL, []driver.NamedValue{{Ordinal: 1, Value: false}}
+	if db.scopeArgument != "" {
+		wantQuery = claimScopedVectorSQL
+		wantArgs = append(wantArgs, driver.NamedValue{Ordinal: 2, Value: db.scopeArgument})
+	}
+	if query != wantQuery || !slices.Equal(args, wantArgs) {
 		return nil, errors.New("unexpected claim query")
 	}
 	return &deleteProcessTestRows{row: db.row}, nil
@@ -260,7 +292,7 @@ type deleteProcessTestRows struct {
 }
 
 func (*deleteProcessTestRows) Columns() []string {
-	return []string{"id", "tenant_id", "knowledge_base_id", "document_id", "payload", "attempt_count"}
+	return []string{"id", "tenant_id", "knowledge_base_id", "document_id", "payload", "attempt_count", "operation"}
 }
 
 func (*deleteProcessTestRows) Close() error { return nil }
