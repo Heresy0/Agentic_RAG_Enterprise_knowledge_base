@@ -34,7 +34,20 @@ function errorNotice(error) {
   if (!state.auth?.authenticated) resetWorkspace();
   notice(error.message || "操作失败，请稍后重试。", true);
 }
+function updateManagementNavigation() {
+  const managing = ["quality", "verification"].includes(state.tab);
+  $("quality-nav").hidden = $("quality-nav").disabled;
+  $("quality-nav").classList.toggle("active", managing);
+  $("quality-nav").setAttribute("aria-current", managing ? "page" : "false");
+  $("quality-subnav").hidden = !managing || $("quality-nav").disabled;
+  $("management-access").hidden = !managing || !$("quality-nav").disabled;
+}
 function updateControls() {
+  $("composer-access").hidden = !!state.auth?.authenticated;
+  const composerState = !state.auth?.authenticated ? "" : state.loading ? "正在加载当前范围，请稍候…" : !canAsk() ? "当前账号没有可访问的知识库，请联系管理员授权。" : state.mode === "manufacturing" && !state.manufacturing.context ? "请先选择并核验业务对象，再查询或提问。" : "";
+  $("composer-state").hidden = !composerState; $("composer-state").textContent = composerState;
+  $("guidance-query").textContent = state.asking ? "正在查询…" : "查询作业要求 →";
+  $("permission").hidden = !state.auth?.authenticated || !state.bases.length;
   $("manufacturing-panel").hidden = state.mode !== "manufacturing";
   $("user-work-conditions").hidden = state.mode === "manufacturing";
   $("qa-mode").disabled = !state.auth?.authenticated;
@@ -45,6 +58,14 @@ function updateControls() {
   $("manufacturing-job-cards-more").disabled = !canAsk() || state.loading;
   qualityWorkspace.updateControls();
   verificationWorkspace.updateControls();
+  updateManagementNavigation();
+  for (const [tab, id] of [["quality", "quality-nav"], ["verification", "verification-nav"]]) {
+    document.querySelectorAll(`#quality-subnav [data-tab="${tab}"]`).forEach(button => { button.disabled = $(id).disabled; });
+  }
+  document.body.classList.toggle("guidance-mode", state.mode === "manufacturing");
+  $("guidance-assistant-heading").hidden = state.mode !== "manufacturing";
+  $("guidance-order-picker").hidden = state.mode !== "manufacturing" || !["guidance", "qa"].includes(state.tab);
+  $("guidance-query").disabled = !canAsk() || !state.manufacturing.context || state.asking || state.loading;
   $("question").disabled = !canAsk() || state.asking || state.loading;
   for (const id of ["work-model", "work-process", "work-date", "work-order"]) $(id).disabled = !canAsk() || state.asking || state.loading;
   $("ask-button").disabled = !canAsk() || state.asking || state.loading;
@@ -52,6 +73,9 @@ function updateControls() {
   $("ask-button").firstChild.textContent = state.asking ? "生成中… " : "发送问题 ";
   for (const id of ["new-conversation", "conversation-list"]) $(id).disabled = !canAsk() || state.asking || state.loading;
   $("delete-conversation").disabled = !state.conversationId || state.asking || state.loading;
+  $("upload-form").hidden = !editable();
+  $("documents-retry").disabled = state.loading;
+  $("documents-body").setAttribute("aria-busy", String(state.loading));
   $("upload-file").disabled = !editable() || state.uploading || state.loading;
   $("upload-button").disabled = !editable() || !$("upload-file").files.length || state.uploading || state.loading;
   $("upload-button").textContent = state.uploading ? "正在上传…" : "上传并索引";
@@ -88,7 +112,7 @@ async function api(path, options = {}) {
 
 function resetWorkspace() {
   state.revision += 1;
-  state.asking = false; state.mode = "knowledge"; $("qa-mode").value = "knowledge"; resetManufacturing();
+  state.asking = false; state.mode = state.tab === "guidance" ? "manufacturing" : "knowledge"; $("qa-mode").value = state.mode; resetManufacturing();
   resetFeedback();
   $("feedback-view").value = "mine"; $("feedback-rating").value = "";
   clearTimeout(state.polling);
@@ -97,14 +121,18 @@ function resetWorkspace() {
   state.loading = false;
   $("kb-list").replaceChildren(element("p", "登录后查看可访问的知识库", "sidebar-empty"));
   $("kb-count").textContent = "—";
-  $("current-kb").textContent = "尚未选择";
+  $("current-kb").textContent = "未登录";
   $("document-kb").textContent = "知识库文档";
   $("permission").textContent = "请先登录";
+  $("upload-form").hidden = true;
+  $("document-status").hidden = true; $("documents-retry").hidden = true;
+  $("upload-status").textContent = "";
   $("upload-form").reset();
   $("selected-file").textContent = "尚未选择文件";
   clearConversation(); renderDocuments(); renderJobs(); updateControls();
 }
 function clearConversation({ preserveWorkContext = false } = {}) {
+  renderGuidanceHero();
   clearCitationPreview();
   clearDocumentReview();
   state.snapshotEpoch += 1; $("snapshot-dialog").close(); $("snapshot-content").replaceChildren();
@@ -115,6 +143,9 @@ function clearConversation({ preserveWorkContext = false } = {}) {
   $("answer-area").replaceChildren(welcome);
   welcome.hidden = false;
   $("question").value = "";
+  state.guidanceRequested = false;
+  $("guidance-binding").textContent = "选择工单，查看适用资料与作业要求";
+  $("guidance-content").replaceChildren();
   if (!preserveWorkContext) for (const id of ["work-model", "work-process", "work-date", "work-order"]) $(id).value = "";
 }
 function renderBases() {
@@ -160,6 +191,9 @@ async function selectBase(kb) {
   $("current-kb").textContent = kb?.name || "全部可访问知识库";
   $("document-kb").textContent = kb?.name || "请选择文档所属知识库";
   $("permission").textContent = kb ? (permissions[kb.permission] || kb.permission) : "按当前账号权限检索";
+  $("upload-form").hidden = true;
+  $("document-status").hidden = true; $("documents-retry").hidden = true;
+  $("upload-status").textContent = "";
   $("upload-form").reset();
   $("selected-file").textContent = !kb ? "上传或管理文档，请先选择左侧的具体知识库。" : (editable() ? "尚未选择文件" : "你拥有只读权限，可查看文档和提问。");
   clearConversation(); renderBases(); renderDocuments(); renderJobs(); notice(); updateControls();
@@ -170,6 +204,7 @@ function conversationPath() { return state.mode === "manufacturing" ? "/api/manu
 function conversationUrl(id = "") { return conversationPath() + (id ? `/${encodeURIComponent(id)}` : "") + (state.mode === "manufacturing" && state.kb ? `?knowledge_base_id=${encodeURIComponent(state.kb.id)}` : ""); }
 
 function resetManufacturing() {
+  renderGuidanceHero();
   openmesWorkspace.clear(); state.manufacturing.batchStepSupported = false;
   state.manufacturing.batchId = null; state.manufacturing.stepId = null;
   state.manufacturing.listEpoch += 1;
@@ -182,6 +217,7 @@ function resetManufacturing() {
   $("manufacturing-order").value = ""; $("manufacturing-more").hidden = true;
   $("manufacturing-context").replaceChildren(element("p", "选择工单后查看可信来源字段。"));
   $("manufacturing-applicability").replaceChildren(); $("manufacturing-applicability").hidden = true;
+  $("execution-fields").replaceChildren(element("p", "选择工单后查看执行记录。", "empty-row"));
 }
 function invalidateManufacturingView(text) {
   ++state.revision; state.asking = false; state.loading = false;
@@ -210,10 +246,27 @@ async function refreshManufacturingOrders(more = false) {
     return true;
   } catch (error) { if (sameContext(revision) && epoch === state.manufacturing.listEpoch) { invalidateManufacturingView("工单来源或权限无法确认，请重新查询。"); errorNotice(error); } return false; }
 }
+function renderGuidanceHero(context = null, historical = false) {
+  $("guidance-hero-model").textContent = context ? context.product_model || "型号未提供" : "请选择作业对象";
+  const level = !context ? "尚未选择" : context.execution?.job_card_id ? "作业卡级" : context.execution ? "工序级" : context.step ? "步骤级" : context.batch ? "批次级" : "工单级";
+  $("guidance-hero-level").textContent = `${historical ? "历史快照 · " : ""}${level}`;
+  const operation = context?.operation_code || context?.step?.name || "工序未提供";
+  $("guidance-hero-order").textContent = context ? `${context.work_order_number || context.work_order_id} · ${operation}` : "选择工单与执行层级，查看对应的作业要求。";
+}
 function renderWorkOrder(context, historical = false) {
+  renderGuidanceHero(context, historical);
   if (historical) openmesWorkspace.clear();
   if (context.work_order_number) openmesWorkspace.renderContext(context, historical);
-  const target = $("manufacturing-context"); target.replaceChildren();
+  const root = $("manufacturing-context"); root.replaceChildren(element("h3", historical ? "回答当次工单" : "当前工单"), element("div", context.product_model || "型号未提供", "context-model"));
+  const summary = element("dl", undefined, "context-fields");
+  for (const [label, value] of [["工单编号", context.work_order_id], ["当前工序", context.execution?.operation_code || context.operation_code], ["工单实际开工", context.actual_started_at], ["工序实际开工", context.execution?.operation_actual_started_at]]) {
+    if (label === "工序实际开工" && !context.execution) continue;
+    const row = element("div"); row.append(element("dt", label), element("dd", value ?? "未登记", value == null ? "unknown" : "")); summary.append(row);
+  }
+  root.append(summary, element("p", "指导书说明作业要求；完成情况请核对相应执行记录。", "context-note"));
+  const target = element("details", undefined, "source-details"); target.append(element("summary", "来源与完整字段")); root.append(target);
+  $("guidance-binding").textContent = `${context.work_order_id} · ${context.step?.name || context.operation_code || "工序未提供"} · ${context.execution ? "所选工序" : context.step ? "所选步骤" : "工单级"}${historical ? " · 历史快照" : ""}`;
+  renderExecutionFields(context);
   target.append(element("h3", `${historical ? "历史工单快照" : "已核验工单"} · ${context.work_order_id}`));
   for (const [name, label] of [["product_model", "型号"], ["operation_code", "工序"], ["actual_started_at", context.execution ? "工单实际开工（选版依据）" : "实际开工"], ["actual_start_precision", "工单时间精度"], ["route_revision", "路线修订"], ["source_system_id", "来源"], ["source_revision", "源修订"], ["last_verified_at", "最后核验时间"]]) {
     target.append(element("p", `${label}：${context[name] ?? "未知"}`));
@@ -254,6 +307,25 @@ function renderManufacturingSelectors() {
   for (const row of value.jobCards) { const option = element("option", `${row.job_card_id} · ${row.status} · ${row.actual_started_at ?? "实际开工未登记"}`); option.value = row.job_card_id; $("manufacturing-job-card").append(option); }
   if (value.jobCardId && !value.jobCards.some(row => row.job_card_id === value.jobCardId)) { const selected = element("option", `已选作业卡 · ${value.jobCardId}`); selected.value = value.jobCardId; $("manufacturing-job-card").append(selected); }
   $("manufacturing-job-card").value = value.jobCardId || ""; $("manufacturing-job-cards-more").hidden = !value.jobCursor;
+}
+
+function renderExecutionFields(context) {
+  const target = $("execution-fields"); target.replaceChildren();
+  const groups = [["工单", [["工单编号", context.work_order_id], ["实际开工", context.actual_started_at], ["时间精度", context.actual_start_precision]]]];
+  if (context.execution) groups.push(["所选工序", [["记录编号", context.execution.operation_id], ["实际开工", context.execution.operation_actual_started_at], ["时间精度", context.execution.operation_start_precision], ["登记状态", context.execution.operation_status]]]);
+  if (context.execution?.job_card_id) groups.push(["所选作业卡", [["记录编号", context.execution.job_card_id], ["实际开工", context.execution.job_card_actual_started_at], ["时间精度", context.execution.job_card_start_precision], ["登记状态", context.execution.job_card_status]]]);
+  for (const [title, fields] of groups) {
+    const section = element("section", undefined, "execution-section"), list = element("dl", undefined, "context-fields");
+    section.append(element("h3", title));
+    for (const [label, value] of fields) { const row = element("div"); row.append(element("dt", label), element("dd", value ?? "未登记", value == null ? "unknown" : "")); list.append(row); }
+    section.append(list); target.append(section);
+  }
+  target.append(element("p", "各层级分别显示来源字段，未登记不代表未执行。MES批次与步骤的详细记录见下方。", "context-note"));
+}
+
+function renderGuidanceAnswer(container) {
+  container.classList.add("guidance-result");
+  $("guidance-content").replaceChildren(container);
 }
 async function selectManufacturingOperation(id) {
   state.manufacturing.operationId = id || null; state.manufacturing.jobCardId = null;
@@ -336,7 +408,7 @@ async function refreshConversations() {
     state.conversations = data.items; renderConversations();
   } catch (error) { if (sameContext(revision)) errorNotice(error); }
 }
-function renderAnswer(container, data, requestId) {
+function renderAnswer(container, data, requestId, guidanceRequest = false) {
   if (state.mode === "manufacturing" && data.work_order_context) { state.manufacturing.context = data.work_order_context; renderWorkOrder(data.work_order_context); renderApplicability(data.applicability, data.run_id); }
   const answer = container.querySelector(".message-text"); answer.classList.remove("loading"); answer.textContent = data.answer;
   if (data.response_type === "clarify") container.append(element("p", `请补充：${(data.missing_fields || []).join("、")}。回复后会继续当前问题。`, "answer-meta"));
@@ -353,11 +425,18 @@ function renderAnswer(container, data, requestId) {
     const button = element("button", `[${citation.citation_id}] 工单字段 · ${citation.field_name} ↗`, "citation"); button.type = "button";
     button.addEventListener("click", () => previewBusinessCitation(citation, data.run_id)); citations.append(button);
   }
-  container.append(citations);
+  if (citations.children.length) {
+    const evidence = element("section", undefined, "answer-evidence");
+    evidence.setAttribute("aria-label", "回答依据");
+    evidence.append(element("h3", "回答依据"), citations); container.append(evidence);
+  }
   const seconds = data.timings ? `${(data.timings.total_ms / 1000).toFixed(1)} 秒 · ` : "";
-  container.append(element("div", `${seconds}文档引用 ${data.citations?.length || 0} 条 · 业务引用 ${data.business_citations?.length || 0} 条${requestId ? ` · 请求编号 ${requestId}` : ""}`, "answer-meta"));
+  const details = element("details", undefined, "answer-details");
+  details.append(element("summary", "回答详情"), element("div", `${seconds}文档引用 ${data.citations?.length || 0} 条 · 业务引用 ${data.business_citations?.length || 0} 条${requestId ? ` · 请求编号 ${requestId}` : ""}`, "answer-meta"));
+  container.append(details);
   if (data.run_id) addFeedbackControls(container, data.run_id);
   else if (data.snapshot_status === "unavailable") container.append(element("p", "本次回答快照暂不可用，无法关联反馈。", "answer-meta"));
+  if (guidanceRequest && state.mode === "manufacturing") renderGuidanceAnswer(container);
 }
 
 function resetFeedback() {
@@ -579,6 +658,9 @@ async function refreshDocuments(automatic = false) {
   const revision = state.revision;
   const path = `/api/knowledge-bases/${state.kb.id}`;
   if (!automatic) { state.loading = true; updateControls(); }
+  $("document-status").hidden = false;
+  $("document-status").textContent = automatic ? "正在更新文档与索引任务状态…" : "正在加载当前知识库文档…";
+  $("documents-retry").hidden = true;
   try {
     const hadActiveJobs = state.jobs.some(job => ["queued", "running"].includes(job.status));
     const results = await Promise.all([api(`${path}/documents`), editable() ? api(`${path}/indexing-jobs?limit=20`) : Promise.resolve({ data: { items: [] } })]);
@@ -591,12 +673,16 @@ async function refreshDocuments(automatic = false) {
       if (!sameContext(revision)) return;
       state.documents = latest.data.items;
     }
-    renderDocuments(); renderJobs();
+    renderDocuments(); renderJobs(); $("document-status").hidden = true;
     clearTimeout(state.polling);
     if (hasActiveJobs) {
       state.polling = setTimeout(() => refreshDocuments(true), 5000);
     }
-  } catch (error) { if (revision === state.revision) errorNotice(error); }
+  } catch (error) { if (revision === state.revision) {
+    $("document-status").hidden = false;
+    $("document-status").textContent = state.documents.length ? "更新失败，列表保留上次加载结果。请重新加载。" : "文档加载失败，请重新加载。";
+    $("documents-retry").hidden = false; errorNotice(error);
+  } }
   finally { if (revision === state.revision) { state.loading = false; updateControls(); } }
 }
 function statusNode(status) { return element("span", statuses[status] || status, `status ${status}`); }
@@ -677,16 +763,33 @@ async function reviewDocument(doc) {
 }
 function renderDocuments() {
   const body = $("documents-body"); body.replaceChildren();
-  $("document-count").textContent = state.documents.length;
-  if (!state.documents.length) {
-    const row = element("tr"), cell = element("td", state.kb ? "这里还没有文档。上传第一份资料，开始积累团队知识。" : "登录并选择知识库后查看文档", "empty-row");
-    cell.colSpan = 5; row.append(cell); body.append(row); return;
+  const query = $("document-search").value.trim().toLocaleLowerCase(), filter = $("document-filter").value;
+  const processing = $("document-processing-filter").value;
+  const isProcessing = doc => ["pending", "queued", "running"].includes(doc.status);
+  $("document-clear-filters").hidden = !query && !filter && !processing;
+  for (const [id, active] of [["total", !filter && !processing], ["published", filter === "published"], ["review", filter === "draft"], ["processing", processing === "processing"]]) $(`documents-${id}-filter`).setAttribute("aria-pressed", String(active));
+  const documents = state.documents.filter(doc => (!query || doc.file_name.toLocaleLowerCase().includes(query)) && (!filter || (doc.publication?.state || "published") === filter) && (!processing || (processing === "processing" ? isProcessing(doc) : doc.status === processing)));
+  $("documents-total").textContent = state.documents.length;
+  $("documents-published").textContent = state.documents.filter(doc => (doc.publication?.state || "published") === "published").length;
+  $("documents-review").textContent = state.documents.filter(doc => doc.publication?.state === "draft").length;
+  $("documents-processing").textContent = state.documents.filter(doc => ["pending", "queued", "running"].includes(doc.status)).length;
+  $("document-count").textContent = documents.length;
+  if (!documents.length) {
+    const row = element("tr"), cell = element("td", !state.auth?.authenticated ? "登录后选择知识库，即可查看文档。" : !state.kb ? "请从知识库菜单选择具体知识库查看文档。" : query || filter || processing ? "没有符合条件的文档，请调整搜索或筛选。" : editable() ? "这里还没有文档。点击上传资料，添加第一份文档。" : "当前知识库暂无可查看的文档，请联系管理员。", "empty-row");
+    cell.colSpan = 6; row.append(cell); body.append(row); return;
   }
-  for (const doc of state.documents) {
+  for (const doc of documents) {
     const row = element("tr");
-    const name = element("td"); name.append(element("span", "▤  "), element("span", doc.file_name));
+    const name = element("td"), file = element("div", undefined, "document-file");
+    const extension = doc.file_name.split(".").pop().toLowerCase();
+    const format = ["pdf", "docx", "txt", "md"].includes(extension) ? extension : "file";
+    const icon = element("span", {pdf:"PDF",docx:"DOC",txt:"TXT",md:"MD",file:"FILE"}[format], `file-format file-format-${format}`);
+    icon.setAttribute("aria-hidden", "true");
+    file.append(icon, element("span", doc.file_name, "document-file-name")); name.append(file);
     const status = element("td"); status.append(statusNode(doc.status));
-    status.append(element("p", publicationLabels[doc.publication?.state] || "历史已发布", "answer-meta"));
+    const publication = element("td");
+    const publicationState = ["published", "draft", "withdrawn"].includes(doc.publication?.state) ? doc.publication.state : "legacy";
+    publication.append(element("span", publicationLabels[doc.publication?.state] || "历史已发布", `document-publication publication-${publicationState}`));
     if (doc.quality?.review_required) status.append(element("p", "OCR待复核", "answer-meta"));
     const action = element("td");
     if (editable()) {
@@ -697,9 +800,16 @@ function renderDocuments() {
         $("delete-description").textContent = doc.file_name;
         $("delete-dialog").showModal();
       });
-      action.append(button);
-    } else action.textContent = "只读";
-    row.append(name, status, element("td", `v${doc.version} / ${doc.chunk_count} 块`), element("td", formatDate(doc.updated_at)), action);
+      const more = element("details", undefined, "document-more"); more.append(element("summary", "更多"), button); action.append(more);
+    } else {
+      action.append(element("span", "只读", "answer-meta"));
+      if (doc.status === "ready" && (doc.publication?.state || "published") === "published") {
+        const revision = state.revision, kbId = state.kb.id;
+        sourceLink(action, kbId, doc, null, () => sameContext(revision) && state.kb?.id === kbId);
+      }
+    }
+    row.append(name, status, publication, element("td", `v${doc.version} / ${doc.chunk_count} 块`), element("td", formatDate(doc.updated_at)), action);
+    Array.from(row.children).forEach((cell, index) => cell.setAttribute("data-label", ["文档名称", "处理状态", "发布状态", "版本 / 分块", "更新时间", "操作"][index]));
     body.append(row);
   }
 }
@@ -728,24 +838,28 @@ function renderJobs() {
     container.append(info, actions); $("jobs-list").append(container);
   }
 }
-function setTab(tab) {
+async function setTab(tab) {
+  if (state.tab !== tab) notice();
   state.tab = tab;
   document.querySelectorAll("[data-tab]").forEach(button => { button.classList.toggle("active", button.dataset.tab === tab); button.setAttribute("aria-current", button.dataset.tab === tab ? "page" : "false"); });
-  $("qa-panel").hidden = tab !== "qa"; $("documents-panel").hidden = tab !== "documents";
+  $("qa-panel").hidden = !["qa", "guidance"].includes(tab); $("documents-panel").hidden = tab !== "documents";
   $("feedback-panel").hidden = tab !== "feedback";
   $("quality-panel").hidden = tab !== "quality";
   $("verification-panel").hidden = tab !== "verification";
-  $("page-name").textContent = { qa: "知识问答", documents: "文档管理", feedback: "问答反馈", quality: "质量工作台", verification:"评测与改进" }[tab];
-  $("heading").textContent = { qa: "把团队知识，变成可靠答案。", documents: "让团队的经验，有序沉淀。", feedback: "让每一次反馈，都有据可查。", quality: "把发现的问题，变成改进的依据。", verification:"让改进经过验证，再关闭问题。" }[tab];
-  $("subheading").textContent = { qa: "从内部文档中查找答案，每一个结论都有据可循。", documents: "管理知识库资料，追踪索引进度，让新知识随时可用。", feedback: "关联当次答案与证据，为持续改进留下可靠线索。", quality: "审核反馈、核对标准，逐步积累可追溯的回归样本。", verification:"对比固定集与反馈集，核对答案、耗时和用量，保留验证依据。" }[tab];
+  const title = { guidance:"作业指导", qa:"知识问答", documents:"文档中心", feedback:"问答反馈", quality:"质量中心", verification:"评测与改进" }[tab];
+  $("page-name").textContent = title; $("heading").textContent = title;
+  $("subheading").textContent = { guidance:"找到当前工序的要求，带着依据开展工作。", qa:"从工艺资料中找到答案，沿引用核对依据。", documents:"管理工艺文件与团队资料，跟进复核、发布和索引状态。", feedback:"回看问题、回答与当次依据，留下有用的改进线索。", quality:"审核共享反馈，核对证据，积累可追溯的回归样本。", verification:"对比基线与候选结果，跟进评测任务与改进记录。" }[tab];
+  updateManagementNavigation();
+  $("guidance-order-picker").hidden = tab !== "guidance";
   if (tab === "feedback") refreshFeedback();
   if (tab === "quality") qualityWorkspace.refresh();
   if (tab === "verification") verificationWorkspace.refresh(); else verificationWorkspace.pause();
+  if (["qa", "guidance"].includes(tab)) await switchQueryMode(tab === "guidance" ? "manufacturing" : "knowledge");
 }
 function message(role, text) {
   $("welcome").hidden = true;
   const container = element("article", undefined, `message ${role}`);
-  container.append(element("div", role === "user" ? "你" : "✧ 知序 · 知识助手", "message-label"), element("div", text, "message-text"));
+  container.append(element("div", role === "user" ? "你" : "SOPilot", "message-label"), element("div", text, "message-text"));
   $("answer-area").append(container);
   container.scrollIntoView({ block: "nearest" });
   return container;
@@ -760,10 +874,6 @@ async function checkHealth() {
 }
 
 document.querySelectorAll("[data-tab]").forEach(button => button.addEventListener("click", () => setTab(button.dataset.tab)));
-document.querySelectorAll("[data-question]").forEach(button => button.addEventListener("click", () => {
-  if (!canAsk()) { $("login-dialog").showModal(); return; }
-  if (!state.asking) { $("question").value = button.dataset.question; $("question").focus(); }
-}));
 $("session-button").addEventListener("click", () => {
   if (state.auth?.authenticated) { state.auth.logout(); resetWorkspace(); notice("已退出当前工作空间。"); }
   else $("login-dialog").showModal();
@@ -803,15 +913,16 @@ $("upload-form").addEventListener("submit", async event => {
   if (!/\.(pdf|docx|txt|md)$/i.test(file.name)) { notice("请选择 PDF、DOCX、TXT 或 Markdown 文件。", true); return; }
   if (file.size > state.config.max_upload_bytes) { notice("文件超过单次上传大小限制，请选择较小的文件。", true); return; }
   const revision = state.revision;
-  state.uploading = true; updateControls();
+  state.uploading = true; $("upload-status").textContent = "正在上传文件，请勿重复提交…"; updateControls();
   const form = new FormData(); form.append("file", file);
   try {
     const { data } = await api(`/api/knowledge-bases/${state.kb.id}/documents`, { method: "POST", body: form });
     if (!sameContext(revision)) return;
+    $("upload-status").textContent = "文件已接收，等待索引。索引完成后须复核发布才用于问答。";
     notice(`已接收「${data.document.file_name}」，正在等待后台索引。完成后请预览复核并发布。`);
     $("upload-form").reset(); $("selected-file").textContent = "尚未选择文件";
     await refreshDocuments();
-  } catch (error) { if (revision === state.revision) errorNotice(error); }
+  } catch (error) { if (revision === state.revision) { $("upload-status").textContent = "上传未完成，已保留所选文件。请检查错误提示后重试。"; errorNotice(error); } }
   finally { state.uploading = false; updateControls(); }
 });
 $("delete-cancel").addEventListener("click", () => $("delete-dialog").close());
@@ -828,8 +939,10 @@ $("delete-confirm").addEventListener("click", async () => {
 });
 $("question-form").addEventListener("submit", async event => {
   event.preventDefault();
-  let question = $("question").value.trim();
+  const originalQuestion = $("question").value;
+  let question = originalQuestion.trim();
   if (!question || !canAsk() || state.asking || state.loading) return;
+  const guidanceRequest = state.guidanceRequested === true; state.guidanceRequested = false;
   const conditions = [["work-model", "产品／设备型号"], ["work-process", "工序"], ["work-date", "业务日期"], ["work-order", "工单编号"]]
     .filter(([id]) => $(id).value.trim()).map(([id, label]) => `${label}：${$(id).value.trim()}`);
   const manufacturing = state.mode === "manufacturing";
@@ -838,8 +951,15 @@ $("question-form").addEventListener("submit", async event => {
   if (question.length > 1000) { notice("问题与补充条件合计不能超过1000字，请适当缩短。", true); return; }
   const revision = state.revision;
   state.asking = true; updateControls(); notice();
-  message("user", question); $("question").value = "";
-  const pending = message("assistant", "正在检索资料并生成答案，请稍候…");
+  const askedMessage = message("user", question); $("question").value = "";
+  const pending = message("assistant", "正在处理问题，请稍候…");
+  const started = Date.now(); let waitTimer;
+  const showWait = () => {
+    if (!sameContext(revision) || !state.asking) return;
+    pending.querySelector(".message-text").textContent = `请求处理中，已等待 ${Math.floor((Date.now() - started) / 1000)} 秒。请勿重复提交，完成后会显示答案。`;
+    waitTimer = setTimeout(showWait, 15000);
+  };
+  waitTimer = setTimeout(showWait, 15000);
   pending.querySelector(".message-text").classList.add("loading");
   try {
     if (!state.conversationId) {
@@ -853,7 +973,9 @@ $("question-form").addEventListener("submit", async event => {
     if (manufacturing) { input.work_order_id = state.manufacturing.orderId; input.expected_source_revision = state.manufacturing.context.source_revision; Object.assign(input, manufacturingSelection()); }
     const { data, requestId } = await api(manufacturing ? "/api/manufacturing/qa" : "/api/qa", { method: "POST", body: JSON.stringify(input) });
     if (!sameContext(revision)) return;
-    renderAnswer(pending, data, requestId);
+    clearTimeout(waitTimer);
+    renderAnswer(pending, data, requestId, guidanceRequest);
+    if (guidanceRequest) askedMessage.remove();
     await refreshConversations();
   } catch (error) {
     if (revision === state.revision) {
@@ -861,15 +983,20 @@ $("question-form").addEventListener("submit", async event => {
       else {
         if (manufacturing && ![422, 429].includes(error.status)) { invalidateManufacturingView("来源或权限无法继续确认，请重新查询并开始新对话。"); message("assistant", error.message); }
         else { pending.classList.add("error"); const text = pending.querySelector(".message-text"); text.classList.remove("loading"); text.textContent = error.name === "TimeoutError" ? "请求超时，请稍后重新提问。" : error.message; }
+        $("question").value = originalQuestion;
+        notice(manufacturing ? "问题已保留在输入框。请检查错误提示；来源或权限失效时，须重新核验业务对象再发送。" : "问题已保留在输入框。请检查错误提示，确认当前范围后再发送。", true);
       }
     }
-  } finally { if (revision === state.revision) { state.asking = false; updateControls(); } }
+  } finally { clearTimeout(waitTimer); if (revision === state.revision) { state.asking = false; updateControls(); } }
 });
-$("qa-mode").addEventListener("change", async event => {
-  state.mode = event.target.value === "manufacturing" ? "manufacturing" : "knowledge";
+async function switchQueryMode(mode) {
+  if (state.mode === mode) return;
+  state.mode = mode; $("qa-mode").value = mode;
   ++state.revision; state.asking = false; resetManufacturing(); clearConversation(); state.conversations = []; renderConversations(); updateControls();
+  if (!canAsk()) return;
   await Promise.all([refreshConversations(), state.mode === "manufacturing" ? refreshManufacturingOrders() : Promise.resolve()]);
-});
+}
+$("qa-mode").addEventListener("change", event => switchQueryMode(event.target.value === "manufacturing" ? "manufacturing" : "knowledge"));
 $("manufacturing-order").addEventListener("change", event => selectManufacturingOrder(event.target.value));
 $("manufacturing-refresh").addEventListener("click", async () => { const id = state.manufacturing.orderId; if (await refreshManufacturingOrders() && id && state.mode === "manufacturing") await loadManufacturingSelection(true, true); });
 $("manufacturing-more").addEventListener("click", () => refreshManufacturingOrders(true));
@@ -887,6 +1014,46 @@ $("question").addEventListener("keydown", event => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("question-form").requestSubmit(); }
 });
 
+$("guidance-query").addEventListener("click", () => {
+  if (state.asking || state.loading || !state.manufacturing.context) return;
+  state.guidanceRequested = true;
+  $("question").value = "当前所选工单和执行层级有哪些作业要求？请列出适用指导书中的必要条件，并区分要求与实际执行记录。";
+  $("question-form").requestSubmit();
+});
+$("documents-retry").addEventListener("click", () => refreshDocuments());
+function clearDocumentFilters() {
+  for (const id of ["document-search", "document-filter", "document-processing-filter"]) $(id).value = "";
+}
+for (const [id, value] of [["total", ""], ["published", "published"], ["review", "draft"], ["processing", "processing"]]) $(`documents-${id}-filter`).addEventListener("click", () => {
+  clearDocumentFilters(); $(id === "processing" ? "document-processing-filter" : "document-filter").value = value; renderDocuments();
+});
+$("document-clear-filters").addEventListener("click", () => { clearDocumentFilters(); renderDocuments(); });
+$("document-processing-filter").addEventListener("change", renderDocuments);
+$("document-search").addEventListener("input", renderDocuments);
+$("document-filter").addEventListener("change", renderDocuments);
+$("composer-login").addEventListener("click", () => $("login-dialog").showModal());
+$("mobile-library-toggle").addEventListener("click", () => {
+  const expanded = $("mobile-library-toggle").getAttribute("aria-expanded") !== "true";
+  $("mobile-library-toggle").setAttribute("aria-expanded", String(expanded));
+  document.body.classList.toggle("mobile-library-open", expanded);
+});
+$("help-button").addEventListener("click", () => $("help-dialog").showModal());
+function selectGuidanceView(view) {
+  $("guidance-card").hidden = view !== "guide"; $("execution-card").hidden = view !== "execution";
+  for (const [id, selected] of [["guidance-tab", view === "guide"], ["execution-tab", view === "execution"]]) {
+    $(id).setAttribute("aria-selected", String(selected)); $(id).setAttribute("tabindex", selected ? "0" : "-1");
+  }
+}
+document.querySelectorAll("[data-guidance-view]").forEach(button => {
+  button.addEventListener("click", () => selectGuidanceView(button.dataset.guidanceView));
+  button.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const view = event.key === "Home" ? "guide" : event.key === "End" ? "execution" : button.dataset.guidanceView === "guide" ? "execution" : "guide";
+    selectGuidanceView(view); $(view === "guide" ? "guidance-tab" : "execution-tab").focus();
+  });
+});
+
 async function init() {
   try {
     const response = await fetch("./ui/config");
@@ -899,12 +1066,24 @@ async function init() {
       $("workspace-switch").append(option);
     }
     $("workspace-switch").value = (state.config.base_path || "") + "/";
+    const workspaceName = workspaces.find(item => item.path === (state.config.base_path || "") + "/")?.label || "知识工作区";
+    $("workspace-name").textContent = workspaceName; $("page-scope").textContent = workspaceName;
+    await setTab(["/erp", "/mes"].includes(state.config.base_path) ? "guidance" : "qa");
     $("upload-description").textContent = `支持 PDF、DOCX、TXT、Markdown · 单文件最大 ${Math.round(state.config.max_upload_bytes / 1048576)} MB`;
     if (await state.auth.callback()) await connect();
-    else notice("登录企业账号后，即可在有权限的知识库中提问。", false);
   } catch (error) { notice(error.message, true); }
   updateControls(); await checkHealth();
   setInterval(checkHealth, 60000);
 }
-$("workspace-switch").addEventListener("change", event => location.assign(event.target.value));
+$("workspace-switch").addEventListener("change", async event => {
+  const select = event.currentTarget;
+  if (!state.auth || select.disabled) return;
+  select.disabled = true;
+  try {
+    await state.auth.switchWorkspace(select.value);
+  } finally {
+    select.value = (state.config.base_path || "") + "/";
+    select.disabled = false;
+  }
+});
 init();
