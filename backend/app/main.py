@@ -1,15 +1,22 @@
+# FastAPI 的应用入口。lifespan 为每个服务进程装配共享依赖，接口在执行请求时按需取得数据库会话。
 import logging
 
 from contextlib import ExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 
+from redis import Redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
+
+from .documents.document_list_cache import DocumentListCache
+
 from .config import Settings
 from .knowledge.retrieval_service import RetrievalService
-from .knowledge.keyword_repository import verify_keyword_index
-from .knowledge.milvus_store import MilvusVectorStore
+from .knowledge.retrieval.keyword_repository import verify_keyword_index
+from .knowledge.retrieval.milvus_store import MilvusVectorStore
 from .knowledge.answer_service import AnswerService
-from .knowledge.conversation_service import ConversationAnswerService, ConversationResolver
+from .knowledge.conversation.service import ConversationAnswerService, ConversationResolver
 from .api.conversations import router as conversations_router
 from .api.qa import router as qa_router
 from .api.system import router as system_router
@@ -26,6 +33,7 @@ from .db.session import (
     create_session_factory,
     verify_database_connection,
 )
+from .documents.shared_manufacturing_library import SharedManufacturingLibrary
 from .api.document_review import router as document_review_router
 from .api.knowledge_bases import (
     router as knowledge_base_router,
@@ -88,6 +96,7 @@ async def lifespan(app: FastAPI):
         #即使后续初始化失败，也释放连接池
         stack.callback(database_engine.dispose)
 
+        # API 启动时检查数据库、全文索引和向量库的可用性，结构初始化由部署流程负责。
         verify_database_connection(database_engine)
         verify_keyword_index(database_engine)
         vector_store = MilvusVectorStore(settings)
@@ -114,11 +123,33 @@ async def lifespan(app: FastAPI):
         app.state.tenant_concurrency_limiter = (
             TenantConcurrencyLimiter(redis_client)
         )
+        app.state.document_list_cache = None
+        if settings.document_list_cache_redis_url:
+            cache_client = Redis.from_url(
+                settings.document_list_cache_redis_url,
+                socket_connect_timeout=0.1,
+                socket_timeout=0.1,
+                retry=Retry(NoBackoff(), 0),
+            )
+            stack.callback(cache_client.close)
+            app.state.document_list_cache = DocumentListCache(
+                cache_client,
+                namespace=settings.document_list_cache_namespace,
+            )
         app.state.database_engine = database_engine
         app.state.database_session_factory = (
             create_session_factory(database_engine)
         )
+        app.state.shared_manufacturing_library = None
+        if settings.shared_manufacturing_source_url:
+            source_engine = create_database_engine(settings.shared_manufacturing_source_url)
+            stack.callback(source_engine.dispose)
+            app.state.shared_manufacturing_library = SharedManufacturingLibrary(
+                create_session_factory(source_engine), settings.shared_manufacturing_kb_ids,
+                settings.shared_manufacturing_source_storage_dir,
+            )
 
+        # 单轮和多轮问答共享回答服务，多轮入口另外负责解析和保存会话上下文。
         retrieval_service = RetrievalService(
             settings=settings, vector_store=vector_store
         )

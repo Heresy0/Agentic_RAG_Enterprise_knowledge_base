@@ -56,7 +56,7 @@ def apply_grants(session, config: BusinessGrantConfig, *, operation="grant"):
     preview = preview_grants(config, operation)
     if session.scalar(select(Tenant.id).where(Tenant.id == config.tenant_id, Tenant.status == "active").with_for_update()) is None:
         raise ValueError("目标租户不存在或已停用。")
-    # Validate the entire requested identity set before changing the first grant.
+    # 先校验请求中的全部身份，再开始更新授权。
     for entry in config.grants:
         user = session.scalar(select(User.id).where(User.id == entry.user_id,
             User.tenant_id == config.tenant_id, User.external_subject == entry.external_subject,

@@ -6,8 +6,8 @@ from starlette.concurrency import run_in_threadpool
 from anyio import from_thread
 
 from ..integrations.mes import MESContextChanged, MESError
-from ..knowledge.answer_models import AnswerResult
-from ..knowledge.conversations import HISTORY_TURNS
+from ..knowledge.answer.models import AnswerResult
+from ..knowledge.conversation.store import HISTORY_TURNS
 from ..security.authorization import AuthorizationService, AuthorizationDenied
 from .access import WorkOrderAccessService
 from .answer_context import (ManufacturingAnswerContext, facts_only_question, comparison_question,
@@ -54,6 +54,8 @@ def public_applicability(decision):
             document_name=bindings[row.document_id].document_code) for row in (*fence.required_evidence, *fence.explanation_evidence)])
 
 
+# 制造问答 API 和质量评测 Worker 共用的编排入口。
+# 负责上下文读取、文档选版和交付前复核，检索、生成和回答校验交由 AnswerService。
 class ManufacturingService:
     def __init__(self, *, session, principal, connector, answer_service, resolver=None):
         self.session, self.principal = session, principal
@@ -66,6 +68,8 @@ class ManufacturingService:
         if not scope.knowledge_base_ids or not scope.knowledge_base_ids <= allowed:
             raise AuthorizationDenied("知识库访问权限已变化，请重新查询。")
 
+    # 输入问题、工单选择和已授权知识库范围。首次读取固定来源，生成前和交付前分别复核。
+    # 通过 commit_success 交付回答与来源快照，返回回答和本轮耗时。
     async def answer(self, payload, *, scope, observation, commit_success, check_lease=lambda: None, frozen_input=None):
         started = perf_counter()
         timings = {}
@@ -80,6 +84,7 @@ class ManufacturingService:
             context = await self.access.read_context(principal=self.principal, work_order_id=payload.work_order_id,
                 expected_source_revision=payload.expected_source_revision, **selection_kwargs(payload))
             if frozen_input is not None:
+                # 冻结回放仍先读取当前上游。内容一致后，沿用原始采集时间以复现回答输入。
                 bound = frozen_input["business_context_binding"]["context"]
                 if (context.payload_sha256 != bound["payload_sha256"] or context.record.model_dump(mode="json") != bound["record"]):
                     raise MESError()
@@ -105,7 +110,7 @@ class ManufacturingService:
                 if self.resolver is not None and turns and not operation_requested:
                     with manufacturing_model_guard(current_access):
                         question = await run_in_threadpool(self.resolver.resolve, question, turns)
-                # Resolving a followup cannot replace trusted work-order facts.
+                # 改写追问时，以可信的工单事实为准。
                 if not isinstance(question, str) or not question.strip() or len(question) > 2000:
                     raise ManufacturingInputError("追问解析未形成有效问题，请写明本轮条件。")
                 operation_requested = operation_requested or requests_operation(question)
@@ -115,6 +120,7 @@ class ManufacturingService:
             facts_only = facts_only_question(question)
             comparison = comparison_question(question)
             stage = perf_counter()
+            # 先根据已授权资料和上游字段判断适用性，问答链路使用收窄后的文档范围。
             decision = ApplicabilityResolver().resolve(context=context, scope=scope,
                 business_scope=self.access.scope(self.principal), session=self.session, include_other_revisions=comparison)
             if frozen_input is not None:
@@ -127,6 +133,7 @@ class ManufacturingService:
                 observation.scope = decision.scope
             timings["applicability_ms"] = round((perf_counter()-stage)*1000, 2)
             pre_verified = False
+            # 问答线程收集证据后、出稿前回调复核。拒答和澄清也共用这次复核。
             async def before_generation():
                 nonlocal context, pre_verified
                 if pre_verified: return
@@ -139,6 +146,7 @@ class ManufacturingService:
             def model_access():
                 current_access(); decision.scope.require_current_manufacturing(self.session)
             stage = perf_counter()
+            # 适用性不明时仍可回答可核验的业务字段，作业要求则进入澄清或拒答。
             if operation_requested or decision.state != "applicable" and not facts_only:
                 await before_generation()
                 clarify = not operation_requested and decision.state == "needs_context"
@@ -162,7 +170,7 @@ class ManufacturingService:
                 if not pre_verified:
                     raise MESError()
             timings["answer_pipeline_ms"] = round((perf_counter()-stage)*1000, 2)
-            # Third read is mandatory even for a deterministic clarification.
+            # 即使澄清内容已确定，交付前也必须第三次读取上游。
             stage = perf_counter()
             context = await self.access.verify_context(principal=self.principal, previous=context)
             timings["pre_delivery_verify_ms"] = round((perf_counter()-stage)*1000, 2)
@@ -182,6 +190,7 @@ class ManufacturingService:
                 claim_bindings=result.claim_bindings, validation=dict(source_verified=True,
                     document_scope_verified=True, business_citations_verified=True, mes_reads=3))
             if token:
+                # 会话轮次由成功回调一并提交，让消息、来源快照和审计绑定到同一轮。
                 store.append(payload.conversation_id, token, payload.question, question, result,
                     commit=False, expected_cutoff=state.cutoff)
             commit_success(result, decision.scope, snapshot)
@@ -189,8 +198,8 @@ class ManufacturingService:
             return result, round((perf_counter()-started)*1000, 2)
         except (MESContextChanged, MESError, AuthorizationDenied, BusinessAuthorizationDenied):
             if payload.conversation_id is not None:
-                # A failed source read cannot leave historical context eligible
-                # to resume silently after a revision or permission change.
+                # 读取来源失败时，将旧会话绑定标记为失效，
+                # 避免来源修订或权限变化后继续使用旧上下文。
                 self.session.rollback()
                 invalidate_binding(self.session, self.principal, payload.conversation_id)
             raise

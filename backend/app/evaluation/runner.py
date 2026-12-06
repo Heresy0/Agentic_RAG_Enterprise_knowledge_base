@@ -19,6 +19,7 @@ from .semantics import score_semantics
 from ..model_usage import summarize_usage, usage_context
 
 
+# 接收一个标注题目和一次执行轨迹，逐阶段计算证据覆盖和排序指标，可按需附上回答检查。
 def score_trace(case, trace, *, include_answer=False):
     stages = trace.get("stages", {})
     metrics = {stage: evidence_metrics(case["expected_evidence"], rows,
@@ -115,10 +116,10 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
     from ..db.models import DocumentChunk, KnowledgeDocument, EMBEDDING_DIMENSION
     from ..db.session import create_database_engine, create_session_factory
     from ..knowledge.answer_service import AnswerService
-    from ..knowledge.context_builder import ContextBuilder
+    from ..knowledge.context.builder import ContextBuilder
     from ..knowledge.retrieval_service import RetrievalService
     from ..security.authorization import AuthorizationService
-    from ..knowledge.milvus_store import MilvusVectorStore
+    from ..knowledge.retrieval.milvus_store import MilvusVectorStore
     settings = Settings()
     vector_store = MilvusVectorStore(settings)
     kb_map = {group: UUID(value) for group, value in config["knowledge_bases"].items()}
@@ -129,7 +130,7 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
     trace_stream = None
     try:
         if save_traces:
-            # Sensitive diagnostic files must never silently replace a prior run.
+            # 诊断文件可能包含敏感内容，保存时禁止静默覆盖旧运行产物。
             trace_stream = save_traces.open("x", encoding="utf-8")
         with create_session_factory(engine)() as session:
             principal = verified_principal(settings, session, token)
@@ -171,7 +172,7 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
             if cases:
                 retrieval = RetrievalService(settings)
                 answer = AnswerService(settings=settings, retrieval_service=retrieval) if include_answer else None
-                from ..knowledge.parent_context_selection import BudgetedParentSelector, parent_selection_scope
+                from ..knowledge.context.parent_selection import BudgetedParentSelector, parent_selection_scope
                 from ..knowledge.rag_budget import RagBudget, rag_budget_scope
                 builder = ContextBuilder(parent_selector=BudgetedParentSelector(settings))
                 for case in cases:
@@ -217,7 +218,7 @@ def evaluate_local(cases, config, *, include_answer=False, save_traces=None, inc
                         snapshot = dict(trace.to_dict() if trace is not None else {}, error_type=type(exc).__name__)
                         records.append(score_trace(case, snapshot, include_answer=include_answer))
                     print(f"Evaluated {case['id']}", file=sys.stderr, flush=True)
-            # Business data is read-only; model usage commits use independent sessions.
+            # 业务数据只读，模型用量通过独立会话提交。
             session.rollback()
     finally:
         if trace_stream:

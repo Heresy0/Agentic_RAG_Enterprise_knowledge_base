@@ -25,10 +25,10 @@ def deny_network(event, args):
 sys.addaudithook(deny_network)
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.context_builder import BuiltContext, ContextItem
-from backend.app.knowledge.output_contract import generation_schema, validate_output
+from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.context.builder import BuiltContext, ContextItem
+from backend.app.knowledge.answer.output_contract import generation_schema, validate_output
 from scripts.manufacturing_legacy_drafts import prepare_legacy_draft as prepare_draft, selection_schema
 from backend.app.manufacturing.answer_context import (
     ManufacturingAnswerContext, manufacturing_answer_context, comparison_question,
@@ -204,6 +204,8 @@ def main():
     parser.add_argument('--run-dir', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
+    if (ROOT / 'backend/app/knowledge/answer').is_dir():
+        parser.error('Run this diagnosis from the original source revision matching the frozen run.')
     run = args.run_dir.resolve(); out = args.out.resolve()
     run.relative_to(ROOT / 'tmp'); out.relative_to(ROOT / 'tmp')
     assert run != out

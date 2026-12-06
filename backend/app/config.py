@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from uuid import UUID
 
 from dotenv import load_dotenv
 
@@ -30,6 +31,7 @@ def read_milvus_token_file(filename: str) -> str:
     return token
 
 
+# API 和后台 Worker 共用这组运行参数。实例化时读取环境变量并校验必填项、开关及预算边界。
 class Settings:
     def __init__(self, *, milvus_access="read"):
         source_file = os.getenv("MANUFACTURING_SOURCES_FILE", "").strip()
@@ -138,6 +140,23 @@ class Settings:
                 raise RuntimeError(f"{variable} 必须大于 0 且不超过 60 秒")
             setattr(self, attribute, value)
         self.database_url = required_env("DATABASE_URL")
+        self.shared_manufacturing_source_url = os.getenv("MANUFACTURING_SHARED_LIBRARY_SOURCE_DATABASE_URL", "").strip()
+        shared_ids = os.getenv("MANUFACTURING_SHARED_LIBRARY_KB_IDS", "").strip()
+        shared_storage = os.getenv("MANUFACTURING_SHARED_LIBRARY_SOURCE_STORAGE_DIR", "").strip()
+        self.shared_manufacturing_kb_ids = frozenset()
+        self.shared_manufacturing_source_storage_dir = None
+        if self.shared_manufacturing_source_url or shared_ids or shared_storage:
+            if not all((self.shared_manufacturing_source_url, shared_ids, shared_storage)):
+                raise RuntimeError("制造共享库需要同时设置来源数据库、知识库 ID 和原件目录。")
+            try:
+                self.shared_manufacturing_kb_ids = frozenset(UUID(value.strip()) for value in shared_ids.split(","))
+            except ValueError:
+                raise RuntimeError("制造共享库知识库 ID 必须为逗号分隔的 UUID。") from None
+            self.shared_manufacturing_source_storage_dir = Path(shared_storage)
+            if not self.shared_manufacturing_source_storage_dir.is_absolute():
+                raise RuntimeError("制造共享库原件目录必须为绝对路径。")
+            if milvus_access == "write":
+                raise RuntimeError("制造共享库订阅端使用发布端生成的索引。")
         from math import isfinite
         import re
         from urllib.parse import urlparse
@@ -167,6 +186,21 @@ class Settings:
                 "2",
             )
         )
+
+        self.document_list_cache_redis_url = os.getenv(
+            "DOCUMENT_LIST_CACHE_REDIS_URL", ""
+        ).strip()
+        self.document_list_cache_namespace = os.getenv(
+            "DOCUMENT_LIST_CACHE_NAMESPACE", ""
+        ).strip()
+
+        if self.document_list_cache_redis_url and not re.fullmatch(
+            r"[A-Za-z0-9_.-]{1,80}", self.document_list_cache_namespace
+        ):
+            raise RuntimeError(
+                "启用文档列表缓存时，请配置有效的 DOCUMENT_LIST_CACHE_NAMESPACE"
+            )
+
         self.redis_socket_timeout_seconds = float(
             os.getenv(
                 "REDIS_SOCKET_TIMEOUT_SECONDS",

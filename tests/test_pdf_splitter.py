@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from backend.app.documents.pdf_splitter import split_pdf
-from backend.app.knowledge.rag import split_file
+from backend.app.documents.file_splitter import split_file
 
 
 PDF_DIRECTORY = (

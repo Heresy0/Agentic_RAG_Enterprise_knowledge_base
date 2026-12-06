@@ -27,6 +27,7 @@ class AuthorizationDenied(PermissionError):
     """当前用户无权执行请求的操作。"""
 
 
+# 根据本地账号、知识库可见性及个人和部门授权计算权限，供 API 鉴权和检索范围构造使用。
 class AuthorizationService:
     def __init__(
         self,
@@ -56,6 +57,7 @@ class AuthorizationService:
         if knowledge_base is None:
             return None
 
+        # 公司可见性只提供当前租户的只读权限，个人和部门授权可提高权限级别。
         permissions: list[str] = []
 
         if knowledge_base.visibility == "company":
@@ -230,6 +232,7 @@ class AuthorizationService:
         )).where(KnowledgeBaseDepartmentGrant.tenant_id == principal.tenant_id,
                  DepartmentMembership.user_id == principal.user_id,
                  Department.status == "active")).all()
+        # 与单库鉴权一致，按有效知识库合并授权，取其中最高的权限级别。
         for kb_id, permission in [*direct, *departmental]:
             if kb_id in active_ids and PERMISSION_LEVELS[permission] > PERMISSION_LEVELS.get(permissions.get(kb_id), 0):
                 permissions[kb_id] = permission

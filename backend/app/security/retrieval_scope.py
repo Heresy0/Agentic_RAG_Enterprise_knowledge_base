@@ -1,3 +1,5 @@
+# 把已授权的知识库和制造文档范围传递给检索层，为 SQL 查询和候选文档检查提供同一套边界。
+
 from dataclasses import dataclass
 from uuid import UUID
 from sqlalchemy import true

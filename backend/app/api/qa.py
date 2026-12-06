@@ -1,3 +1,5 @@
+# 通用问答的 HTTP 边界，串起知识库授权、限流、通用回答服务与成功审计。
+# 有会话 ID 时交给 ConversationAnswerService 管理多轮上下文，最终仍由同一回答服务处理。
 import logging
 from time import perf_counter
 from uuid import UUID, uuid4
@@ -13,7 +15,7 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from ..knowledge.answer_service import AnswerService
-from ..knowledge.conversations import ConversationBusy, ConversationNotFound, invalidate_owned_context
+from ..knowledge.conversation.store import ConversationBusy, ConversationNotFound, invalidate_owned_context
 from ..audit_service import AuditService
 from ..model_usage import usage_context
 from ..quality.capture import capture_snapshot, QA_SNAPSHOTS
@@ -48,6 +50,7 @@ from ..governance.tenant_concurrency_limiter import (
     TenantConcurrencyLimiter,
     maintain_concurrency_lease,
 )
+from .shared_manufacturing_library import refresh_shared_library
 
 
 logger = logging.getLogger(__name__)
@@ -191,6 +194,7 @@ def answer_question(
             )
         )
 
+        # 先确认知识库访问范围，再计入租户限流窗口并申请并发槽位。
         decision = rate_limiter.consume(
             tenant_id=principal.tenant_id,
             resource="qa",
@@ -251,9 +255,17 @@ def answer_question(
             response.headers[header] = value
 
         run_fields = {}
+        check_shared = refresh_shared_library(request, principal.tenant_id, scope.knowledge_base_ids)
 
+        # 多轮会话暂缓提交消息，由这里一并提交会话轮次、快照和成功审计。
         def record_answer_success(result):
             check_lease()
+            if check_shared is not None:
+                try:
+                    check_shared()
+                except HTTPException:
+                    session.rollback()
+                    raise
             if getattr(request.app.state.settings, "qa_snapshots_enabled", False):
                 try:
                     run = save_run(session, run_id=UUID(request_id), request_id=request_id,
@@ -563,6 +575,8 @@ def answer_question(
             },
         ) from exc
 
+    except HTTPException:
+        raise
     except Exception as exc:
         try:
             commit_audit(

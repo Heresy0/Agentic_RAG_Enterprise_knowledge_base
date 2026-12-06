@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.config import required_env
 from backend.app.db.conversation_models import Conversation
-from backend.app.db.models import Tenant, User, KnowledgeBase
+from backend.app.db.models import KnowledgeBase, KnowledgeDocument, Tenant, User
 from backend.app.db.verification_models import QualityEvaluationJob as Job, QualityEvaluationReview, QualityImprovement, QualityImprovementEvent
 from backend.app.quality.eval_budget import EvaluationStopped, EvaluationBudget
 from backend.app.quality.evaluation_worker import QualityEvaluationWorker
@@ -36,14 +36,15 @@ def test_runtime_upgrade_joins_legacy_memory_and_quality_without_data_loss(start
     control = create_engine(required_env('DATABASE_URL'))
     engine = create_engine(required_env('DATABASE_URL'), connect_args={'options': f'-csearch_path={schema}'})
     script = ScriptDirectory.from_config(Config('alembic.ini'))
-    assert script.get_current_head() == 'e9b2d4f60713'
+    expected_head = script.get_current_head()
+    assert expected_head is not None
     created = False
     try:
         with control.begin() as connection:
             connection.execute(text(f'CREATE SCHEMA "{schema}"'))
         created = True
         with engine.begin() as connection:
-            for model in (Tenant, User, KnowledgeBase, Conversation):
+            for model in (Tenant, User, KnowledgeBase, KnowledgeDocument, Conversation):
                 model.__table__.create(connection)
             # The e1 baseline predates memory_json; current ORM models already
             # include it, so restore the historical shape before applying branches.
@@ -69,7 +70,7 @@ def test_runtime_upgrade_joins_legacy_memory_and_quality_without_data_loss(start
                 context.run_migrations()
                 # A second upgrade is idempotent and follows the actual Alembic graph.
                 context.run_migrations()
-            assert connection.scalar(text('SELECT version_num FROM alembic_version')) == 'e9b2d4f60713'
+            assert context.get_current_heads() == (expected_head,)
             row = connection.execute(text('SELECT title, memory_json FROM conversations')).one()
             assert row.title == 'existing conversation'
             assert row.memory_json == ({'summary': 'preserve existing memory'}

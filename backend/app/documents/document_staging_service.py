@@ -46,6 +46,7 @@ class UploadTooLarge(InvalidUpload):
     """上传文件超过大小限制。"""
 
 
+# staged_path 是本次上传的实际文件位置，target_path 是索引任务准备接管的正式位置。
 @dataclass(frozen=True, slots=True)
 class StagedDocument:
     """已经安全写入暂存目录的候选文档。"""

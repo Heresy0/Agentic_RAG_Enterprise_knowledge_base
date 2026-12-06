@@ -16,7 +16,7 @@ from backend.app.integrations.mes_contracts import MESSourceConfig
 from backend.app.manufacturing.execution_contracts import (ExecutionWorkOrderRecord, ExecutionWorkOrderContext,
     ManufacturingExecutionQuestion, context_from_payload)
 from backend.app.manufacturing.contracts import WorkOrderRecord, ManufacturingQuestion
-from services.erpnext_adapter.app import create_app
+from erpnext_reference import create_app
 
 
 class ERPGraph:
@@ -195,7 +195,7 @@ def test_http_selected_time_uses_card_source_and_keeps_work_order_version_basis(
 def test_selected_erp_fields_have_explicit_selector_names_and_keep_unknown_values():
     from types import SimpleNamespace
     from backend.app.manufacturing.answer_context import ManufacturingAnswerContext, manufacturing_answer_context
-    from backend.app.knowledge.context_builder import ContextBuilder
+    from backend.app.knowledge.context.builder import ContextBuilder
     graph = ERPGraph()
     async def scenario(connector):
         selected = await connector.read_context(graph.order['name'], scope=scope(), operation_id='ROW-A', job_card_id='JC-A2')
@@ -242,7 +242,7 @@ def test_backend_delivery_bypasses_generation_feedback_and_repair(execution_harn
 
 
 def test_backend_delivery_still_requires_output_validation(execution_harness,monkeypatch):
-    from backend.app.knowledge.answer_validation import ValidationResult
+    from backend.app.knowledge.answer.validation import ValidationResult
     h=execution_harness
     monkeypatch.setattr(h.answer._validator,'validate',lambda **k:ValidationResult(valid=False,errors=['本地拒绝探针']))
     response=h.client.post('/api/manufacturing/qa',json=dict(work_order_id='WO-017',operation_id='ROW-A',

@@ -20,8 +20,8 @@ from ..model_usage import current_usage_context, invoke_structured
 from ..security.authorization import AuthorizationDenied, AuthorizationService
 from ..security.principal import Principal
 from .generation_errors import RECOVERABLE_GENERATION_ERRORS
-from .milvus_store import VectorStoreUnavailable
-from .evidence_selection import select_evidence
+from .retrieval.milvus_store import VectorStoreUnavailable
+from .retrieval.evidence_selection import select_evidence
 from .request_budget import evidence_deadline
 from .rag_budget import current_rag_budget, RagBudgetExceeded
 
@@ -53,8 +53,8 @@ class AgentDecision(BaseModel):
     @field_validator("query", "evidence_id", mode="before")
     @classmethod
     def normalize_optional_argument(cls, value):
-        # Some compatible providers emit "" instead of null for unused fields.
-        # This never makes an empty search/read valid: action validation follows.
+        # 部分兼容服务会用空字符串 "" 填充本应为 null 的未使用字段。
+        # 仍需继续校验操作参数，空的搜索或读取请求会被拒绝。
         return value.strip() or None if isinstance(value, str) else value
 
     @model_validator(mode="after")
@@ -73,7 +73,7 @@ class ModelEvidenceDecider:
         self.settings = settings
 
     def decide(self, payload, *, timeout):
-        # Per-call timeout/output configuration; no mutable shared model state.
+        # 超时和输出配置按调用设置，避免共享可变的模型状态。
         model = ChatOpenAI(model=self.settings.chat_model, base_url=self.settings.chat_base_url,
             api_key=self.settings.chat_api_key, temperature=0, reasoning_effort="none",
             timeout=timeout, max_retries=0, max_tokens=self.settings.agent_max_output_tokens
@@ -102,7 +102,7 @@ class EvidenceAccess:
             raise AuthorizationDenied("当前用户已停用或授权身份失效。")
         principal = Principal(row[0], self.scope.tenant_id, row[1])
         current = AuthorizationService(self.session).list_readable_knowledge_base_ids(principal=principal)
-        # New grants never expand this request; revoked grants stop it entirely.
+        # 新授权不扩大本次请求的范围，原有授权被撤回时终止请求。
         if not self.scope.knowledge_base_ids or not self.scope.knowledge_base_ids <= current:
             raise AuthorizationDenied("本次问答的知识库权限已变化，请重新发起请求。")
 
@@ -138,6 +138,7 @@ def route_reason(question, documents):
     return None
 
 
+# 调用检索服务收集并合并候选，视模式和问题需要，在预算内补查或读取相邻分块。
 class EvidenceCoordinator:
     def __init__(self, settings, retrieval_service, *, decider=None, guard_factory=EvidenceAccess, clock=time.monotonic):
         self.settings, self.retrieval = settings, retrieval_service
@@ -150,8 +151,8 @@ class EvidenceCoordinator:
     def _merge(self, first, additional, scope, *, interleave=False):
         sequence = [*first, *additional]
         if interleave:
-            # Preserve the original top hit while giving supplements room under
-            # ContextBuilder's per-source cap. This is ordering, not a new rerank.
+            # 交错合并原始命中和补查结果，保留最初的首位命中，
+            # 让补查结果也有机会进入 ContextBuilder 的单来源限额，无需再次调用重排模型。
             sequence = []
             for index in range(max(len(first), len(additional))):
                 if index < len(first):
@@ -165,7 +166,7 @@ class EvidenceCoordinator:
         return list(pool.values())[:self._limit("agent_max_evidence", 24)]
 
     def _payload(self, question, pool, registry, history, *, byte_limit, plan=None):
-        # Model sees bounded content and descriptive labels, never storage paths.
+        # 模型只接收长度受限的正文和说明标签，存储路径不传给模型。
         rows = [dict(evidence_id=registry[_key(doc)], document=str(doc.metadata.get("document_name", ""))[:100],
                      section=str(doc.metadata.get("section_path", ""))[:120],
                      applicability=str(doc.metadata.get("policy", {}))[:300], content=doc.page_content[:650])
@@ -177,7 +178,7 @@ class EvidenceCoordinator:
             return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         overhead = len((AGENT_PROMPT + json.dumps(AgentDecision.model_json_schema())).encode("utf-8")) + 256
         payload = render()
-        # Remove detail, then trailing rows. Never truncate the user question.
+        # 先减少正文细节，再从末尾移除证据条目，完整保留用户问题。
         while rows and len(payload.encode("utf-8")) + overhead > byte_limit:
             if any(len(row["content"]) > 80 for row in rows):
                 for row in rows:
@@ -189,6 +190,7 @@ class EvidenceCoordinator:
             return None
         return payload
 
+    # 从原问题的首次检索开始，返回去重后的候选与可选决策、工具耗时。
     def collect(self, question, *, scope, session, plan=None):
         budget = current_rag_budget()
         if budget:
@@ -197,7 +199,7 @@ class EvidenceCoordinator:
         mode = self._limit("agentic_rag_mode", "off")
         route = route_reason(question, initial)
         if plan is not None:
-            # Input route is advisory. Empty/front-matter evidence may escalate.
+            # 输入侧路由仅供参考，证据为空或只有封面等正文前内容时可升级检索。
             route = ("input_plan" if plan.strategy == "agentic" else
                      "evidence_gap" if route == "evidence_gap" else None)
             record_rag_event(dict(kind="retrieval_route", initial_strategy=plan.strategy,
@@ -315,7 +317,7 @@ class EvidenceCoordinator:
         except (VectorStoreUnavailable, *RECOVERABLE_GENERATION_ERRORS) as exc:
             outcome = "fallback"
             logger.warning("agent.collection_failed error_type=%s", type(exc).__name__)
-        # Authorization failures must not silently fall back to old evidence.
+        # 授权失败时禁止回退到旧证据。
         guard.require()
         pool = self.retrieval.refresh_evidence(pool, scope=scope, session=session)
         pool = select_evidence(question, pool, scope=scope)

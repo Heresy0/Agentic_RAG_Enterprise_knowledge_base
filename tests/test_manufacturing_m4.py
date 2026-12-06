@@ -324,7 +324,7 @@ def test_oral_start_date_and_new_edition_wording_cannot_override_missing_source_
 
 def test_restricted_quality_library_cannot_enter_http_model_or_snapshot_until_granted(m4):
     from manufacturing_m2_helpers import add_source
-    from backend.app.knowledge.milvus_store import make_vector_records
+    from backend.app.knowledge.retrieval.milvus_store import make_vector_records
     h=m4;h.generation.mode='requirements';quality_id=uuid4();marker='QUALITY_ONLY_SYNTHETIC_MARKER'
     with h.c.session_factory() as session:
         session.add(KnowledgeBase(id=quality_id,tenant_id=h.c.tenant_id,name='隔离质量库',visibility='restricted'));session.flush()

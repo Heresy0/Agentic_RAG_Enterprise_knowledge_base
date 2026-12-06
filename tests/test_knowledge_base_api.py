@@ -1,12 +1,15 @@
 from collections.abc import Iterator
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from redis.exceptions import TimeoutError as RedisTimeout
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.pool import StaticPool
 
+from backend.app.api import knowledge_bases
 from backend.app.api.knowledge_bases import (
     router as knowledge_base_router,
 )
@@ -14,6 +17,7 @@ from backend.app.db.base import Base
 from backend.app.db.models import (
     Department,
     DepartmentMembership,
+    DocumentListRevision,
     KnowledgeBase,
     KnowledgeBaseDepartmentGrant,
     KnowledgeBaseUserGrant,
@@ -24,6 +28,7 @@ from backend.app.db.models import (
 from backend.app.db.session import (
     create_session_factory,
 )
+from backend.app.documents.document_list_cache import DocumentListCache
 from backend.app.security.dependencies import (
     get_current_principal,
 )
@@ -377,3 +382,84 @@ def test_citation_preview_reauthorizes_and_rejects_stale_or_wrong_document(api_c
         session.delete(session.get(DocumentChunk, chunk_id))
         session.commit()
     assert client.get(path).status_code == 404
+
+
+@pytest.fixture
+def cached_document_list(api_context):
+    app = api_context["app"]
+    principal = api_context["principal"]
+    kb_id = api_context["technology_kb_id"]
+    factory = app.state.database_session_factory
+    revision = uuid4()
+    with factory.begin() as session:
+        engine = session.get_bind()
+        session.add(DocumentListRevision(
+            tenant_id=principal.tenant_id, knowledge_base_id=kb_id, revision=revision,
+        ))
+
+    document_selects = []
+
+    def count_document_selects(_conn, _cursor, statement, _params, _context, _executemany):
+        sql = " ".join(statement.lower().split())
+        if sql.startswith("select ") and " from documents " in f" {sql} ":
+            document_selects.append(statement)
+
+    event.listen(engine, "before_cursor_execute", count_document_selects)
+    redis = Mock()
+    values = {}
+    redis.get.side_effect = values.get
+
+    def save(key, payload, *, ex):
+        assert ex == 60
+        values[key] = payload
+
+    redis.set.side_effect = save
+    app.state.document_list_cache = DocumentListCache(redis, namespace="test")
+    app.dependency_overrides[get_current_principal] = lambda: principal
+    try:
+        with TestClient(app) as client:
+            yield client, f"/api/knowledge-bases/{kb_id}/documents", redis, document_selects, factory, revision
+    finally:
+        event.remove(engine, "before_cursor_execute", count_document_selects)
+
+
+def test_document_list_hit_skips_document_sql_and_rechecks_permission(cached_document_list):
+    client, path, redis, document_selects, factory, _ = cached_document_list
+    cold = client.get(path)
+    warm = client.get(path)
+    assert cold.status_code == warm.status_code == 200
+    assert cold.json() == warm.json()
+    assert cold.json()["items"][0]["file_name"] == "技术手册.docx"
+    assert len(document_selects) == 1
+    assert redis.set.call_count == 1
+
+    with factory.begin() as session:
+        session.query(Department).one().status = "disabled"
+    redis.reset_mock()
+    assert client.get(path).status_code == 403
+    redis.get.assert_not_called()
+    assert len(document_selects) == 1
+
+
+@pytest.mark.parametrize("operation", ["get", "set"])
+def test_document_list_redis_timeout_falls_back_to_sql(cached_document_list, operation):
+    client, path, redis, document_selects, _, _ = cached_document_list
+    getattr(redis, operation).side_effect = RedisTimeout("simulated timeout")
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.json()["items"][0]["file_name"] == "技术手册.docx"
+    assert len(document_selects) == 1
+    if operation == "get":
+        redis.set.assert_not_called()
+
+
+def test_document_list_with_changed_revision_skips_cache_fill(cached_document_list, monkeypatch):
+    client, path, redis, document_selects, _, revision = cached_document_list
+    read_revision = Mock(side_effect=[revision, uuid4()])
+    monkeypatch.setattr(knowledge_bases, "_get_document_list_revision", read_revision)
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.json()["items"]
+    assert len(document_selects) == 1
+    assert read_revision.call_count == 2
+    redis.set.assert_not_called()

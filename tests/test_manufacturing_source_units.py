@@ -11,10 +11,10 @@ from test_manufacturing_applicability import catalog
 from test_manufacturing_m3_validation import evidence
 from test_manufacturing_server_bindings import draft_for
 from test_manufacturing_m3_api import harness, ask
-from backend.app.knowledge.answer_models import AnswerClaim, AnswerDraft
+from backend.app.knowledge.answer.models import AnswerClaim, AnswerDraft
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.context.builder import ContextBuilder
 from backend.app.manufacturing.answer_context import complete_source_statement, manufacturing_answer_context
 from backend.app.manufacturing.generation_models import ManufacturingClaim, compile_applicability_bindings
 from backend.app.manufacturing.source_statements import statement_units, source_units, duration_question, duration_verdict
@@ -65,7 +65,7 @@ def test_explicit_business_field_is_the_only_source_even_with_a_document_pointer
 
 @pytest.mark.parametrize('hint', ['business_fact', 'applicability', 'work_requirement', 'work_order_evidence'])
 def test_source_selection_ignores_display_but_unknown_selector_never_falls_back(catalog, hint):
-    from backend.app.knowledge.output_contract import validate_output
+    from backend.app.knowledge.answer.output_contract import validate_output
     active, built, citation = built_source(catalog, TABLE)
     with manufacturing_answer_context(active):
         original = draft_for(dict(claim_kind="work_requirement", source_unit=citation+'#1',

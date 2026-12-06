@@ -9,10 +9,10 @@ from sqlalchemy.orm import Session
 
 from backend.app.config import Settings
 from backend.app.db.models import KnowledgeBase, Tenant, User
-from backend.app.knowledge.answer_models import AnswerResult
-from backend.app.knowledge.conversation_memory import MemoryResolution, Proposal
-from backend.app.knowledge.conversation_service import ConversationAnswerService
-from backend.app.knowledge.conversations import ConversationBusy, ConversationStore
+from backend.app.knowledge.answer.models import AnswerResult
+from backend.app.knowledge.conversation.memory import MemoryResolution, Proposal
+from backend.app.knowledge.conversation.service import ConversationAnswerService
+from backend.app.knowledge.conversation.store import ConversationBusy, ConversationStore
 from backend.app.security.principal import Principal
 from backend.app.security.retrieval_scope import RetrievalScope
 

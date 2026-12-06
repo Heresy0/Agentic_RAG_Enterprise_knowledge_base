@@ -12,7 +12,7 @@ from test_quality_review import opened, review_body, version
 from backend.app.db.models import KnowledgeBaseUserGrant
 from backend.app.db.review_models import QualityCase
 from backend.app.db.verification_models import QualityEvaluationJob as Job, QualityEvaluationReview, QualityImprovement, QualityImprovementEvent
-from backend.app.knowledge.answer_models import AnswerTimings
+from backend.app.knowledge.answer.models import AnswerTimings
 from backend.app.model_usage import ModelCall, parse_prices
 from backend.app.quality.eval_budget import EvaluationBudget, EvaluationStopped, evaluation_budget
 from backend.app.quality.evaluation_worker import QualityEvaluationWorker

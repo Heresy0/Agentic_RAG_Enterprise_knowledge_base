@@ -1,3 +1,5 @@
+# 知识库和文档管理入口，包含资料上传、索引状态查询、引用预览和删除操作。
+# 文档发布与复核由 document_review 的接口负责。
 from fastapi import (
     APIRouter,
     Depends,
@@ -14,6 +16,7 @@ from sqlalchemy.orm import Session
 from uuid import UUID, uuid4
 from typing import Annotated
 from datetime import datetime
+from redis.exceptions import RedisError
 
 from ..db.dependencies import get_database_session
 from ..db.models import (
@@ -21,6 +24,7 @@ from ..db.models import (
     KnowledgeBase,
     KnowledgeDocument,
     DocumentChunk,
+    DocumentListRevision,
 )
 from ..schemas import (
     AuditEventListResponse,
@@ -71,8 +75,10 @@ from ..documents.document_deletion_service import (
     DocumentDeletionService,
     DocumentNotFoundError,
 )
-from ..knowledge.chunk_repository import ChunkRepository
+from ..knowledge.retrieval.chunk_repository import ChunkRepository
 from ..documents.publication import publication, published_predicate
+from .document_review import require_writable_documents, shared_library_for
+from .shared_manufacturing_library import refresh_shared_library
 
 
 router = APIRouter(
@@ -100,6 +106,40 @@ def _indexing_job_detail(
         updated_at=job.updated_at,
     )
 
+def _load_document_list(
+    session: Session,
+    *,
+    tenant_id: UUID,
+    knowledge_base_id: UUID,
+    published_only: bool = False,
+) -> KnowledgeDocumentListResponse:
+    query = select(KnowledgeDocument).where(
+        KnowledgeDocument.tenant_id == tenant_id,
+        KnowledgeDocument.knowledge_base_id == knowledge_base_id,
+    )
+    if published_only:
+        query = query.where(KnowledgeDocument.status == "ready", published_predicate())
+    documents = session.scalars(
+        query.order_by(KnowledgeDocument.updated_at.desc(), KnowledgeDocument.id)
+    ).all()
+
+    return KnowledgeDocumentListResponse(
+        items=[
+            KnowledgeDocumentSummary(
+                id=document.id,
+                file_name=document.file_name,
+                mime_type=document.mime_type,
+                status=document.status,
+                version=document.version,
+                chunk_count=_document_chunk_count(document),
+                created_at=document.created_at,
+                updated_at=document.updated_at,
+                publication=publication(document),
+                quality=(document.metadata_json or {}).get("quality", {}),
+            )
+            for document in documents
+        ]
+    )
 
 @router.get(
     "",
@@ -170,6 +210,18 @@ def _document_chunk_count(
 
     return 0
 
+def _get_document_list_revision(
+        session: Session,
+        *,
+        tenant_id: UUID,
+        knowledge_base_id: UUID,
+) -> UUID | None:
+    return session.scalar(
+        select(DocumentListRevision.revision).where(
+            DocumentListRevision.tenant_id == tenant_id,
+            DocumentListRevision.knowledge_base_id == knowledge_base_id,
+        )
+    )
 
 @router.get(
     "/{knowledge_base_id}/documents",
@@ -177,6 +229,7 @@ def _document_chunk_count(
 )
 def list_knowledge_base_documents(
     knowledge_base_id: UUID,
+    request: Request,
     principal: Principal = Depends(
         get_current_principal
     ),
@@ -200,40 +253,59 @@ def list_knowledge_base_documents(
             detail=str(exc),
         ) from exc
 
-    documents = session.scalars(
-        select(KnowledgeDocument)
-        .where(
-            KnowledgeDocument.tenant_id
-            == principal.tenant_id,
-            KnowledgeDocument.knowledge_base_id
-            == knowledge_base_id,
+    tenant_id = principal.tenant_id
+    if shared_library_for(request, knowledge_base_id) is not None:
+        refresh_shared_library(request, tenant_id, {knowledge_base_id})
+        return _load_document_list(
+            session,
+            tenant_id=tenant_id,
+            knowledge_base_id=knowledge_base_id,
+            published_only=True,
         )
-        .order_by(
-            KnowledgeDocument.updated_at.desc(),
-            KnowledgeDocument.id,
-        )
-    ).all()
 
-    return KnowledgeDocumentListResponse(
-        items=[
-            KnowledgeDocumentSummary(
-                id=document.id,
-                file_name=document.file_name,
-                mime_type=document.mime_type,
-                status=document.status,
-                version=document.version,
-                chunk_count=_document_chunk_count(
-                    document
-                ),
-                created_at=document.created_at,
-                updated_at=document.updated_at,
-                publication=publication(document),
-                quality=(document.metadata_json or {}).get("quality", {}),
+    cache = getattr(request.app.state, "document_list_cache", None)
+    revision = None
+    cache_key = None
+
+    if cache is not None:
+        revision = _get_document_list_revision(
+            session,
+            tenant_id=tenant_id,
+            knowledge_base_id=knowledge_base_id,
+        )
+        if revision is not None:
+            cache_key = cache.key(
+                tenant_id=tenant_id,
+                knowledge_base_id=knowledge_base_id,
+                revision=revision,
             )
-            for document in documents
-        ]
+            try:
+                cached = cache.get(cache_key)
+            except RedisError:
+                cache_key = None
+            else:
+                if cached is not None:
+                    return cached
+
+    result = _load_document_list(
+        session,
+        tenant_id=tenant_id,
+        knowledge_base_id=knowledge_base_id,
     )
 
+    if cache is not None and cache_key is not None:
+        current_revision = _get_document_list_revision(
+            session,
+            tenant_id=tenant_id,
+            knowledge_base_id=knowledge_base_id,
+        )
+        if current_revision == revision:
+            try:
+                cache.set(cache_key, result)
+            except RedisError:
+                pass
+
+    return result
 
 @router.get("/{knowledge_base_id}/documents/{document_id}/chunks/{chunk_id}", response_model=CitationPreview)
 def preview_citation(
@@ -245,6 +317,7 @@ def preview_citation(
     expected_version: Annotated[int | None, Query(ge=1)] = None,
     principal: Principal = Depends(get_current_principal),
     session: Session = Depends(get_database_session),
+    request: Request = None,
 ) -> CitationPreview:
     """重新鉴权后预览当前索引中引用的原文；失效引用不会替换为其他分块。"""
     response.headers["Cache-Control"] = "no-store"
@@ -254,6 +327,8 @@ def preview_citation(
         )
     except AuthorizationDenied as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if request is not None:
+        refresh_shared_library(request, principal.tenant_id, {knowledge_base_id})
     row = session.execute(select(DocumentChunk, KnowledgeDocument).join(
         KnowledgeDocument,
         (KnowledgeDocument.id == DocumentChunk.document_id)
@@ -274,6 +349,7 @@ def preview_citation(
     page_start, page_end = chunk.metadata_json.get("page_start"), chunk.metadata_json.get("page_end")
     if parent_id is not None:
         repository = ChunkRepository(session)
+        # 用已授权的子块核对父块，确保预览仍指向这条引用绑定的索引内容。
         anchor = repository._stored(chunk, document)
         parents = repository.parent_chunks(scope=RetrievalScope(principal.tenant_id, knowledge_base_id=knowledge_base_id),
             expected={chunk.id:{**anchor.metadata, 'parent_id':parent_id}})
@@ -331,6 +407,8 @@ def upload_knowledge_base_document(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(exc),
         ) from exc
+
+    require_writable_documents(request, knowledge_base_id)
 
     scope = RetrievalScope(
         tenant_id=principal.tenant_id,
@@ -571,6 +649,8 @@ def retry_document_indexing_job(
             detail=str(exc),
         ) from exc
 
+    require_writable_documents(request, knowledge_base_id)
+
     scope = RetrievalScope(
         tenant_id=principal.tenant_id,
         knowledge_base_id=knowledge_base_id,
@@ -665,6 +745,8 @@ def delete_knowledge_base_document(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(exc),
         ) from exc
+
+    require_writable_documents(request, knowledge_base_id)
 
     scope = RetrievalScope(
         tenant_id=principal.tenant_id,

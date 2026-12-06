@@ -10,7 +10,7 @@ from test_document_upload_api import api_context, _set_principal, _upload_url
 from backend.app.api.document_review import router
 from backend.app.db.models import DocumentChunk, KnowledgeDocument
 from backend.app.documents.publication import is_published, publication, require_review
-from backend.app.knowledge.chunk_repository import ChunkRepository
+from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
 from backend.app.security.retrieval_scope import RetrievalScope
 
 

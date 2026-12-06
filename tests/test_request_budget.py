@@ -6,8 +6,8 @@ from unittest.mock import Mock
 import pytest
 
 from backend.app.knowledge.request_budget import evidence_deadline, remaining_timeout
-from backend.app.knowledge.audited_embeddings import EmbeddingClient
-from backend.app.knowledge.milvus_store import MilvusVectorStore
+from backend.app.knowledge.retrieval.audited_embeddings import EmbeddingClient
+from backend.app.knowledge.retrieval.milvus_store import MilvusVectorStore
 
 
 def test_deadline_is_local_and_does_not_mutate_shared_clients():

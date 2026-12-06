@@ -51,7 +51,7 @@ def requests_operation(question):
             if _NEGATED.search(prefix) or _INFORMATION_TAIL.match(tail) or tail in ("前", "后"):
                 continue
             if not prefix and not tail:
-                continue  # A bare topic is not an explicit instruction.
+                continue  # 只有明确提出操作要求时，才将问题视为操作指令。
             if _CAPABILITY.search(prefix):
                 return True
             information = list(_INFORMATION.finditer(prefix))

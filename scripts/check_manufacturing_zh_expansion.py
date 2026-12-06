@@ -98,8 +98,9 @@ def validate(manifest, sources, coverage):
 
 
 def parse_documents(docs):
-    from backend.app.knowledge.rag import split_file, CHUNKING_VERSION
     from backend.app.documents.chunk_quality import summarize_quality
+    from backend.app.documents.file_splitter import split_file
+    from backend.app.knowledge.rag import CHUNKING_VERSION
     rows = []
     for d in docs:
         chunks = split_file(ROOT / d["repository_path"])

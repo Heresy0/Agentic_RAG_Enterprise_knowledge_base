@@ -1,8 +1,8 @@
 from langchain_core.documents import Document
 
 from backend.app.evaluation.trace import capture_trace
-from backend.app.knowledge.context_builder import ContextBuilder
-from backend.app.knowledge.context_selection import select_context_chunks
+from backend.app.knowledge.context.builder import ContextBuilder
+from backend.app.knowledge.context.selection import select_context_chunks
 
 
 def doc(text, index, source="project-a"):

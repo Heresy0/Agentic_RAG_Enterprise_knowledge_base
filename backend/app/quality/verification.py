@@ -64,6 +64,7 @@ def runtime_config(settings):
     return dict(values=values, fingerprint=digest(values))
 
 
+# 负责评测任务登记、候选答案人工复核和改进记录的发布检查。实际逐题执行由 QualityEvaluationWorker 负责。
 class VerificationStore:
     def __init__(self, session, principal, settings):
         self.session, self.principal, self.settings = session, principal, settings
@@ -83,6 +84,7 @@ class VerificationStore:
             bindings[role] = dict(dataset_id=str(dataset.id), sha256=dataset.manifest_json["samples_sha256"],
                                   sample_ids=[row["id"] for row in rows])
             samples.extend(dict(row, role=role) for row in rows)
+        # 分组键按会话、独立问题或工单生成，同组样本只参与一侧的统计。
         if current and groups[0] & groups[1]:
             raise ReviewConflict("固定集与反馈集有同组样本，请重新划分版本。")
         return samples, dict(bindings, fingerprint=digest(bindings)), current
@@ -171,8 +173,8 @@ class VerificationStore:
         if row is None: raise ObservationNotFound()
         self.reviews.get_case(row.case_id)
         self.reviews.get_case(row.regression_case_id)
-        # Old notes can refer to former regression samples or broader evaluation cohorts.
-        # Reassignment must not make that history less restricted.
+        # 旧笔记可能关联早期回归样本或覆盖范围更大的评测分组。
+        # 重新分配时仍须保留这些历史记录的访问限制。
         dependencies = [row.verification_json] if row.verification_json else []
         events = self.session.scalars(select(ImprovementEvent).where(ImprovementEvent.tenant_id == row.tenant_id,
             ImprovementEvent.improvement_id == row.id))
@@ -223,6 +225,7 @@ class VerificationStore:
         self.session.flush(); self.event(row, "保存改进记录并等待验证")
         return row
 
+    # 比较相同样本和评分口径下的基线与候选，返回事实检查、人工复核、延时和用量等放行条件的判定。
     def compare(self, baseline_id, candidate_id, *, target_case_id=None, policy=None, acknowledge_unknown=False):
         baseline, _ = self.get_job(baseline_id, require_current=True)
         candidate, _ = self.get_job(candidate_id, require_current=True)
@@ -294,6 +297,7 @@ class VerificationStore:
     def close(self, row, payload):
         if row.revision != payload.expected_revision or row.status != "verified": raise ReviewConflict("只有当前修订已验证的问题可以关闭。")
         verification = row.verification_json
+        # 关闭前重算比较结果，确认人工复核、输入、运行环境等仍与验证时一致。
         comparison = self.compare(UUID(verification["baseline_job_id"]), UUID(verification["candidate_job_id"]),
             target_case_id=row.regression_case_id, policy=row.policy_json, acknowledge_unknown=verification["acknowledge_unknown_usage"])
         if not comparison["passed"] or comparison["binding"] != verification["binding"]:

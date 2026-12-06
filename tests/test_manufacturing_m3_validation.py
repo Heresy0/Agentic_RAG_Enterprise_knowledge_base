@@ -6,11 +6,11 @@ import pytest
 from test_document_upload_api import api_context
 from test_manufacturing_applicability import catalog
 from manufacturing_m2_helpers import context, scopes
-from backend.app.knowledge.answer_models import AnswerDraft, AnswerClaim
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.context_builder import ContextBuilder
-from backend.app.knowledge.chunk_repository import ChunkRepository
-from backend.app.knowledge.milvus_retriever import stored_chunk_to_document
+from backend.app.knowledge.answer.models import AnswerDraft, AnswerClaim
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.context.builder import ContextBuilder
+from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
+from backend.app.knowledge.retrieval.milvus_retriever import stored_chunk_to_document
 from backend.app.manufacturing.answer_context import ManufacturingAnswerContext, manufacturing_answer_context
 from backend.app.manufacturing.applicability import ApplicabilityResolver
 
@@ -158,8 +158,8 @@ def test_denied_business_guard_prevents_every_structured_model_attempt(catalog):
 
 def test_business_reference_format_can_be_repaired_without_a_model_call(catalog):
     from types import SimpleNamespace
-    from backend.app.knowledge.answer_models import GenerationAnswerDraft
-    from backend.app.knowledge.answer_repair import AnswerRepair
+    from backend.app.knowledge.answer.models import GenerationAnswerDraft
+    from backend.app.knowledge.answer.repair import AnswerRepair
     active, rows, _ = evidence(catalog)
     with manufacturing_answer_context(active):
         built = ContextBuilder().build(rows)
@@ -183,7 +183,7 @@ def test_document_rule_cannot_replace_a_missing_work_order_field(catalog):
 
 
 def test_manufacturing_kind_is_required_only_in_the_manufacturing_generation_schema():
-    from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft
+    from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft
     from backend.app.manufacturing.generation_models import ManufacturingGenerationDraft
     ordinary = EvidenceFirstAnswerDraft.model_json_schema()["$defs"]["AnswerClaim"]
     manufacturing = ManufacturingGenerationDraft.model_json_schema()["$defs"]["ManufacturingClaim"]

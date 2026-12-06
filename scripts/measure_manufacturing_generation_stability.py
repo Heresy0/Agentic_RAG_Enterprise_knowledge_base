@@ -77,8 +77,8 @@ def freeze(directory, source):
     gold = {c['id']:c for c in map(json.loads, (ROOT/'evals/manufacturing_gold_100_v4/cases.jsonl').read_text(encoding='utf-8').splitlines())}
     from scripts.diagnose_manufacturing_answer_focus_regressions import manufacturing_answer_context
     from backend.app.knowledge.answer_service import AnswerService
-    from backend.app.knowledge.output_contract import live_generation_schema
-    from backend.app.knowledge.evidence_selection import render_for_rerank
+    from backend.app.knowledge.answer.output_contract import live_generation_schema
+    from backend.app.knowledge.retrieval.evidence_selection import render_for_rerank
     from langchain_core.documents import Document
     from langchain_openai import ChatOpenAI
     import httpx
@@ -131,7 +131,7 @@ def run(directory, credentials):
     from backend.app.model_usage import ModelCall, usage_context
     from backend.app.security.retrieval_scope import RetrievalScope
     from backend.app.quality.eval_budget import EvaluationBudget, evaluation_budget, EvaluationStopped
-    from backend.app.knowledge.reranker import QwenReranker, RerankError
+    from backend.app.knowledge.retrieval.reranker import QwenReranker, RerankError
     plan=read(directory/'plan.json'); assert digest(directory/'inputs.json')==plan['input_sha256'] and plan['limits']==LIMITS
     assert all(digest(ROOT/p)==h for p,h in plan['protected'].items())
     config=dict(line.split('=',1) for line in credentials.read_text(encoding='utf-8').splitlines() if '=' in line and not line.startswith('#'))
@@ -191,9 +191,9 @@ def run(directory, credentials):
 def finish(directory):
     plan=read(directory/'plan.json');records,citations=load_source(ROOT/plan['source_directory'])
     from scripts.diagnose_manufacturing_answer_focus_regressions import manufacturing_answer_context
-    from backend.app.knowledge.output_contract import live_generation_schema, validate_output
+    from backend.app.knowledge.answer.output_contract import live_generation_schema, validate_output
     from backend.app.knowledge.answer_service import AnswerService
-    from backend.app.knowledge.answer_validation import AnswerValidator
+    from backend.app.knowledge.answer.validation import AnswerValidator
     cases={c['id']:c for c in map(json.loads,(ROOT/'evals/manufacturing_gold_100_v4/cases.jsonl').read_text(encoding='utf-8').splitlines())}
     observations=[]
     for row in read(directory/'results.json'):

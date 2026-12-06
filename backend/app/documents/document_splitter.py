@@ -1,3 +1,4 @@
+# Word 的结构解析和通用分块逻辑。TXT 与 Markdown 的解析器也复用这里的内容单元及分块规则。
 from __future__ import annotations
 
 import re
@@ -24,6 +25,7 @@ NUMBERED_HEADING_PATTERN = re.compile(
 _RULE_INTRO = re.compile(r"条件|仅当|只有|如果|若|必须|应当|不得|禁止|除外|例外")
 
 
+# 表示分块前的一段有结构的内容，携带章节路径和类型，供分块时保留表格、代码或问答的边界。
 @dataclass
 class ContentUnit:
     kind: str
@@ -111,7 +113,7 @@ def split_rule_text(text: str, splitter: RecursiveCharacterTextSplitter, *,
     if len(text) <= max_rule_chars and _RULE_INTRO.search(text):
         return [text]
     if rule_intro and text.startswith(rule_intro):
-        # The introduction identifies applicability, not a synthesized summary.
+        # 规则引导语保留原文中的适用范围。
         body = text[len(rule_intro):].lstrip("\n")
         body_size = max_rule_chars - len(rule_intro) - 1
         bounded = RecursiveCharacterTextSplitter(
@@ -309,6 +311,7 @@ def split_content_units(
 
     chunks: list[Document] = []
 
+    # 先把规则引导语和后续列表绑定，让拆开的条目仍能带上规则的适用语境。
     units = clean_document(bind_rule_lists(units), source_format=path.suffix.lower().lstrip('.'),
                            upstream_traces=cleaning_traces or ())
     for unit_index, unit in enumerate(units):

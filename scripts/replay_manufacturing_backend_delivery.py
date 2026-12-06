@@ -15,10 +15,10 @@ sys.path.insert(0,str(ROOT))
 # Installs process-wide connection/DNS denial before business imports.
 from scripts.diagnose_manufacturing_answer_focus_regressions import frozen_context,manufacturing_answer_context
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.output_contract import prepare_draft,validate_output,live_generation_schema
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.answer.output_contract import prepare_draft,validate_output,live_generation_schema
+from backend.app.knowledge.context.builder import ContextBuilder
 from backend.app.knowledge.evidence_coordinator import CollectedEvidence
 from backend.app.manufacturing.generation_selection import GroundedDraft
 from backend.app.manufacturing.generation_models import precision_projection

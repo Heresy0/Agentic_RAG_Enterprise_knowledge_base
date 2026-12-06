@@ -15,7 +15,7 @@ def body_text(content):
 
 
 def _render(rows):
-    # Keep table headers and literal code; do not summarize or rewrite facts.
+    # 保留表头和原始代码，直接拼接原文以保留事实。
     parts, previous = [], None
     for row in rows:
         section = str((row.metadata_json or {}).get('section_path',''))
@@ -38,6 +38,7 @@ def build_parent_records(document, chunks, *, max_characters=PARENT_MAX_CHARACTE
            (document.tenant_id, document.knowledge_base_id, document.id) for row in rows):
         raise ValueError('父块不能合并不同授权范围')
     groups = []
+    # 小文档可以整篇提供上下文，较长文档按相邻章节和长度限制分组。
     if len(_render(rows)) <= max_characters:
         groups = [rows]
     else:
@@ -48,7 +49,7 @@ def build_parent_records(document, chunks, *, max_characters=PARENT_MAX_CHARACTE
                             or len(_render([*current, row])) > max_characters):
                 groups.append(current)
                 current = []
-            # Preserve an oversized child as a child; never truncate its evidence.
+            # 过长的子块独立保留，避免为拼进父块而截断证据。
             if len(_render([row])) > max_characters:
                 row.parent_id = None
                 continue

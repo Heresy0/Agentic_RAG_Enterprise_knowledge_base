@@ -11,13 +11,13 @@ from sqlalchemy import select
 from backend.app.api import manufacturing, conversations, qa, feedback
 from backend.app.db.business_models import BusinessScopeGrant
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.chunk_repository import ChunkRepository
+from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
 from backend.app.knowledge.evidence_coordinator import EvidenceCoordinator
-from backend.app.knowledge.evidence_feedback import EvidenceFeedback
-from backend.app.knowledge.conversation_service import ConversationAnswerService
+from backend.app.knowledge.answer.evidence_feedback import EvidenceFeedback
+from backend.app.knowledge.conversation.service import ConversationAnswerService
 from backend.app.knowledge.retrieval_service import RetrievalService
-from backend.app.knowledge.keyword_repository import PgKeywordRepository, KeywordSearchHit
-from backend.app.knowledge.milvus_store import make_vector_records
+from backend.app.knowledge.retrieval.keyword_repository import PgKeywordRepository, KeywordSearchHit
+from backend.app.knowledge.retrieval.milvus_store import make_vector_records
 from backend.app.manufacturing.answer_context import current_manufacturing_context
 from backend.app.manufacturing.contracts import WorkOrderFixtures
 from backend.app.integrations.mes import MESConnector

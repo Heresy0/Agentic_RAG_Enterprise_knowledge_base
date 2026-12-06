@@ -15,10 +15,10 @@ sys.path.insert(0, str(ROOT))
 from scripts.diagnose_manufacturing_selection_failures import (
     read, digest, reconstruct, hits, manufacturing_answer_context,
 )
-from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft
-from backend.app.knowledge.answer_validation import AnswerValidator, identifiers, without_identifiers
-from backend.app.knowledge.output_contract import validate_output
-from backend.app.knowledge.answer_repair import numeric_binding_supported
+from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft
+from backend.app.knowledge.answer.validation import AnswerValidator, identifiers, without_identifiers
+from backend.app.knowledge.answer.output_contract import validate_output
+from backend.app.knowledge.answer.repair import numeric_binding_supported
 from backend.app.manufacturing.generation_selection import GroundedDraft
 from backend.app.manufacturing.answer_context import attach_business_context, requested_execution_fields
 
@@ -137,7 +137,10 @@ def probe(record, case):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--out',type=Path,required=True)
-    out=parser.parse_args().out.resolve();out.relative_to(ROOT/'tmp');out.mkdir(exist_ok=False)
+    args=parser.parse_args()
+    if (ROOT/'backend/app/knowledge/answer').is_dir():
+        parser.error('Run this diagnosis from the original source revision matching the frozen run.')
+    out=args.out.resolve();out.relative_to(ROOT/'tmp');out.mkdir(exist_ok=False)
     gold=ROOT/'evals/manufacturing_gold_100_v4'
     cases={c['id']:c for c in map(json.loads,(gold/'cases.jsonl').read_text(encoding='utf-8').splitlines())}
     old_rows={r['case_id']:r for r in map(json.loads,(PUBLIC_OLD/'results.jsonl').read_text(encoding='utf-8').splitlines())}

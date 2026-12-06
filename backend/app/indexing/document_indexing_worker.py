@@ -1,3 +1,4 @@
+# 索引 Worker 的单任务执行单元。外层轮询脚本调用 run_once，协调队列登记、文件替换与索引写入。
 import logging
 from ..documents.pdf_splitter import PdfTextExtractionError
 from datetime import datetime, timedelta, timezone
@@ -60,6 +61,7 @@ class DocumentIndexingWorker:
             storage_dir=settings.document_storage_dir
         )
 
+    # 外层循环根据返回值判断本轮是否领到任务。任务失败后的重试和错误状态由 Worker 负责记录。
     def run_once(self) -> bool:
         """处理一条任务；没有可执行任务时返回 False。"""
         job = self._job_service.claim_next()

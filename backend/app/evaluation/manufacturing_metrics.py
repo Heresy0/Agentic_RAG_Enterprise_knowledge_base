@@ -19,7 +19,7 @@ def score_manufacturing(case, response, context=None, *, execution_scorer='manuf
         return score_openmes(case,response,context)
     if case['business_context_binding']['context']['record']['schema_version'] == 'work-order-execution-v1':
         from .manufacturing_execution_metrics import score_execution
-        # Frozen runners retain their original v1 unless a new job opts in.
+        # 冻结的运行器沿用原 v1 规则，新任务可显式启用新规则。
         return score_execution(case, response, context, scorer_version=execution_scorer)
     result = score_answer(case, response, context)
     expected = case["business_context_binding"]["context"]

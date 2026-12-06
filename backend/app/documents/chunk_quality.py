@@ -45,8 +45,8 @@ def _metadata_line(line: str) -> bool:
 
 
 def classify_chunk(text: str, metadata: dict) -> str:
-    # Recompute from content, including legacy chunks and stale stored hints.
-    # Code and unknown tables must not be demoted just because of their words.
+    # 以当前内容重新分类，兼容历史分块并忽略过期标记。
+    # 代码和类别未识别的表格不能仅因包含某些词就被降级。
     if metadata.get("chunk_type") == "code":
         return "content"
     lines = [line.strip() for line in chunk_body(text).splitlines() if line.strip()]

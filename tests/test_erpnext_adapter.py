@@ -6,11 +6,10 @@ import httpx
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from backend.app.integrations.erpnext import ERPNextConfig, project_work_order
+from erpnext_reference import ERPNextConfig, create_app, project_work_order
 from backend.app.integrations.mes import MESConnector, MESContextChanged, MESInvalidCursor, MESNotFound
 from backend.app.integrations.mes_contracts import MESSourceConfig
 from backend.app.security.business_scope import BusinessScope
-from services.erpnext_adapter.app import create_app
 
 TENANT = UUID('11111111-1111-4111-8111-111111111111')
 TOKEN = 'erpnext-adapter-test-source-token-00000001'

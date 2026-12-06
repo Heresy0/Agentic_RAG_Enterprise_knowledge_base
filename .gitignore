@@ -1,5 +1,6 @@
 # 密钥和本地配置
 .secrets/
+/ssh-config.local
 .env
 .env.*
 !.env.example
@@ -59,6 +60,17 @@ evals/system_config.local.json
 
 # Local backups, replay probes and other temporary artifacts.
 tmp/
+
+# Local documentation and generated output.
+/docs/
+/output/
+
+# 本地学习资料、附件和原型
+/.codex-remote-attachments/
+/prototypes/
+/MANUFACTURING_RAG_INTERVIEW_CHEATSHEET.md
+/项目面试问答.md
+/scripts/build_interview_handbook.py
 
 # Reproducible local copies for the unified 50-document evaluation corpus.
 output/knowledge-corpus-unified/

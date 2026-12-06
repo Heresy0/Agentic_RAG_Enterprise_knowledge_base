@@ -30,6 +30,7 @@ class EvaluationTrace:
 _current = ContextVar("evaluation_trace", default=None)
 
 
+# 给一次评测执行开启阶段轨迹，调用方在结束后读取轨迹评分或保存，用于离线复盘。
 @contextmanager
 def capture_trace():
     trace = EvaluationTrace()
@@ -103,7 +104,7 @@ def record_documents(stage, documents):
     rows = []
     for rank, document in enumerate(documents, 1):
         metadata = document.metadata
-        # A faulty retriever must not cause a diagnostic file to leak other scopes.
+        # 即使检索器返回错误范围的数据，诊断文件也要遵守原有授权边界。
         if not _in_scope(trace, metadata):
             rows.append(dict(rank=rank, scope_violation=True, content="", document_name=""))
             continue

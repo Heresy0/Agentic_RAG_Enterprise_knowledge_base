@@ -19,8 +19,8 @@ from backend.app.db.conversation_models import ConversationTurn
 from backend.app.db.model_usage_models import ModelUsageEvent
 from backend.app.db.session import create_database_engine, create_session_factory
 from backend.app.evaluation.runner import verified_principal
-from backend.app.knowledge.conversation_memory import MAX_BYTES, encoded, valid_state
-from backend.app.knowledge.conversations import ConversationStore
+from backend.app.knowledge.conversation.memory import MAX_BYTES, encoded, valid_state
+from backend.app.knowledge.conversation.store import ConversationStore
 from backend.app.security.authorization import AuthorizationService
 from scripts.run_load_test import remaining_token_seconds
 

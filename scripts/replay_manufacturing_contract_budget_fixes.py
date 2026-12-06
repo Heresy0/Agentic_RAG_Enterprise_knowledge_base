@@ -12,12 +12,12 @@ from scripts.diagnose_manufacturing_selection_failures import (
 )
 from scripts.diagnose_manufacturing_grounded_regressions import draft_for, check, repair_bytes, qa
 from backend.app.knowledge import retrieval_service as retrieval_module
-from backend.app.knowledge.chunk_repository import ChunkRepository, StoredChunk
-from backend.app.knowledge.keyword_repository import PgKeywordRepository
+from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository, StoredChunk
+from backend.app.knowledge.retrieval.keyword_repository import PgKeywordRepository
 from backend.app.knowledge.retrieval_service import RetrievalService
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.context.builder import ContextBuilder
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.reranker import BaseReranker, RerankResult
+from backend.app.knowledge.retrieval.reranker import BaseReranker, RerankResult
 from backend.app.manufacturing.source_statements import execution_boundary_verdict
 from backend.app.security.retrieval_scope import RetrievalScope
 from langchain_core.documents import Document
@@ -115,8 +115,8 @@ def main():
     protected=[run/(f'MFG-GOLD-{n:03}-result.json') for run in (OLD,NEW) for n in NUMBERS]
     protected += [GOLD/name for name in ('cases.jsonl','sources.json','review_policy.json','manifest.json')]
     protected += list((ROOT/'evals/manufacturing_gold_100_grounded_live_v1/runs/20261113-r5').glob('*'))
-    code=['manufacturing/source_statements.py','knowledge/retrieval_service.py','knowledge/answer_repair.py',
-          'knowledge/context_builder.py','knowledge/chunk_repository.py','knowledge/answer_validation.py']
+    code=['manufacturing/source_statements.py','knowledge/retrieval_service.py','knowledge/answer/repair.py',
+          'knowledge/context/builder.py','knowledge/retrieval/chunk_repository.py','knowledge/answer/validation.py']
     protected += [ROOT/'backend/app'/name for name in code]
     protected += [Path(__file__).resolve(),ROOT/'scripts/diagnose_manufacturing_grounded_regressions.py',
                   ROOT/'scripts/diagnose_manufacturing_selection_failures.py']

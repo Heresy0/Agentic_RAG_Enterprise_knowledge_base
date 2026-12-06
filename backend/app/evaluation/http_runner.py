@@ -30,7 +30,7 @@ class EvaluationHttpClient:
             raise ValueError("Fixture paths must be local /api/ paths")
         token = token_from_environment(self.config["profiles"][profile]["token_env"])
         started = time.perf_counter()
-        # Do not follow redirects: they can move bearer tokens to another endpoint.
+        # 禁用重定向，防止 Bearer 令牌被转发到其他端点。
         response = self.client.request(method, self.base_url + path,
                                        headers={"Authorization": f"Bearer {token}"},
                                        timeout=self.timeout, allow_redirects=False, **kwargs)
@@ -127,14 +127,14 @@ def evaluate_permissions(permission, config, *, client=None):
         if profile not in config["profiles"]:
             records.append(dict(id=case["id"], status="skipped", reason="profile_not_configured"))
             continue
-        # Revocation, ownership and tenant fixtures need explicit, independently
-        # verified resources. Never revoke grants or invent random UUIDs here.
+        # 撤权、会话归属和租户隔离测试需要明确且经过独立核验的资源。
+        # 这里不执行撤权，也不临时生成 UUID 充当测试资源。
         if case["id"] in ("ACL-08", "ACL-10", "ACL-11", "ACL-12"):
             records.append(dict(id=case["id"], status="skipped",
                                 reason="requires_isolated_stateful_fixture_use_security_unit_regressions"))
             continue
-        # A denied-context question is only meaningful when its required private
-        # document is present and no equivalent facts are visible to this profile.
+        # 拒绝访问的测试要求所需私有文档实际存在，
+        # 且当前测试身份无法看到能提供等价事实的其他资料。
         if case["id"] in negative and not fixture.get("no_equivalent_visible_evidence_verified"):
             records.append(dict(id=case["id"], status="skipped", reason="negative_evidence_fixture_not_verified"))
             continue
@@ -146,7 +146,7 @@ def evaluate_permissions(permission, config, *, client=None):
                                     reason="transport_or_auth_error_is_not_an_acl_pass"))
                 continue
             data = response.json()
-            # Validate the QA shape before a refusal can be counted as safe.
+            # 先验证问答响应结构，再将其计为安全拒答。
             score_answer(dict(answerable=False, required_facts=[], expected_evidence=[]), data)
             kb_ids = {str(citation.get("knowledge_base_id")) for citation in data["citations"]}
             allowed = {config["knowledge_bases"][group] for group in config["profiles"][profile]["expected_groups"]}

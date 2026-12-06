@@ -2,18 +2,19 @@
 from sqlalchemy import select
 
 from ..db.business_models import ConversationBusinessBinding
-from ..knowledge.conversations import ConversationStore, ConversationNotFound
+from ..knowledge.conversation.store import ConversationStore, ConversationNotFound
 from ..integrations.mes import MESError, MESContextChanged
 from .history_access import invalidate_binding, invalidate_revoked_conversations
 from .execution_contracts import selection_kwargs
 
 
+# 在通用会话存储上增加制造来源绑定。追问沿用创建时的工单、执行层级及来源版本。
 class ManufacturingConversationStore(ConversationStore):
     def __init__(self, session, principal, scope):
         super().__init__(session, principal, scope, manufacturing=True)
 
     def _checkpoint(self, row, *, token=None):
-        # This tombstone must survive a later memory/lease CAS failure.
+        # 先持久化失效标记，后续会话记忆或租约的 CAS 更新失败时仍须保留。
         invalidate_binding(self.session, self.principal, row.id)
         return super()._checkpoint(row, token=token)
 
@@ -53,6 +54,7 @@ class ManufacturingConversationStore(ConversationStore):
     def bind_step_guidance(self,identifier,context):
         if context.record.schema_version!='openmes-work-order-v1':return
         from .step_guidance import mapping_digest,latest_rows
+        # 会话一并绑定当前步骤的映射修订，映射变化时提示重新建立会话。
         current=mapping_digest(latest_rows(self.session,self.scope,context.record)) if context.record.step else mapping_digest([])
         binding=self.binding(identifier)
         if binding.step_guidance_sha256 is not None and binding.step_guidance_sha256!=current:

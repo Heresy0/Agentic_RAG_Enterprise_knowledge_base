@@ -1,3 +1,4 @@
+# 资料复核接口把已完成索引的文档版本与发布决定绑定，也处理 OCR 确认和制造适用性标注。
 """Inspect and publish an indexed source under the existing editor permission."""
 import hashlib
 from datetime import datetime, timezone
@@ -21,6 +22,7 @@ from ..security.principal import Principal
 from ..security.retrieval_scope import RetrievalScope
 from ..manufacturing.metadata import (MetadataInput, ManufacturingReview, current_review, validate_anchors)
 from ..documents.publication import require_review
+from .shared_manufacturing_library import refresh_shared_library
 
 router = APIRouter(prefix="/api/knowledge-bases", tags=["document-review"])
 
@@ -41,17 +43,32 @@ class PublicationInput(BaseModel):
         return value.strip()
 
 
-def authorized_document(session, principal, kb, identifier, *, permission="editor", lock=False):
+def shared_library_for(request: Request, knowledge_base_id: UUID):
+    library = getattr(request.app.state, "shared_manufacturing_library", None)
+    return library if library is not None and library.is_managed(knowledge_base_id) else None
+
+
+def require_writable_documents(request: Request, knowledge_base_id: UUID) -> None:
+    if shared_library_for(request, knowledge_base_id) is not None:
+        raise HTTPException(403, "制造共享库由发布端统一维护，当前工作区只读。")
+
+
+def authorized_document(session, principal, kb, identifier, *, permission="editor", lock=False, request=None):
     try:
         AuthorizationService(session).require_permission(principal=principal,
             knowledge_base_id=kb, required_permission=permission)
     except AuthorizationDenied as exc:
         raise HTTPException(403, str(exc)) from None
+    shared_library = None
+    if request is not None:
+        shared_library = shared_library_for(request, kb)
+        if shared_library is not None:
+            refresh_shared_library(request, principal.tenant_id, {kb})
     statement = select(KnowledgeDocument).where(KnowledgeDocument.tenant_id == principal.tenant_id,
         KnowledgeDocument.knowledge_base_id == kb, KnowledgeDocument.id == identifier,
         KnowledgeDocument.status != "deleted").execution_options(populate_existing=True)
     row = session.scalar(statement.with_for_update() if lock else statement)
-    if row is None:
+    if row is None or (shared_library is not None and (row.status != "ready" or not is_published(row))):
         raise HTTPException(404, "文档不存在。")
     return row
 
@@ -64,13 +81,13 @@ def summary(doc):
 
 
 @router.get("/{knowledge_base_id}/documents/{document_id}/review")
-def inspect_document(knowledge_base_id: UUID, document_id: UUID, response: Response,
+def inspect_document(knowledge_base_id: UUID, document_id: UUID, request: Request, response: Response,
         after_index: int = Query(-1, ge=-1), limit: int = Query(20, ge=1, le=50),
         expected_version: int | None = Query(None, ge=1),
         include_parents: bool = Query(False),
         principal: Principal = Depends(get_current_principal), session: Session = Depends(get_database_session)):
     response.headers["Cache-Control"] = "no-store"
-    doc = authorized_document(session, principal, knowledge_base_id, document_id, lock=True)
+    doc = authorized_document(session, principal, knowledge_base_id, document_id, lock=True, request=request)
     if expected_version is not None and expected_version != doc.version:
         raise HTTPException(409, "文档已更新，请重新预览。")
     rows = list(session.scalars(select(DocumentChunk).where(DocumentChunk.tenant_id == principal.tenant_id,
@@ -100,14 +117,16 @@ def inspect_document(knowledge_base_id: UUID, document_id: UUID, response: Respo
         next_after=rows[limit-1].chunk_index if len(rows) > limit else None)
 
 
+# 调用方提供看到的文档版本和审核修订号，服务端据此确认本次决定针对同一份资料。
 @router.put("/{knowledge_base_id}/documents/{document_id}/publication")
 def update_publication(knowledge_base_id: UUID, document_id: UUID, payload: PublicationInput,
         request: Request, response: Response, principal: Principal = Depends(get_current_principal),
         session: Session = Depends(get_database_session)):
     response.headers["Cache-Control"] = "no-store"
-    # Same lock order as indexing: a reviewer cannot publish a concurrent candidate.
+    # 沿用索引流程的加锁顺序，防止审核时发布正在切换的候选版本。
     session.scalar(select(Tenant).where(Tenant.id == principal.tenant_id).with_for_update())
     doc = authorized_document(session, principal, knowledge_base_id, document_id, lock=True)
+    require_writable_documents(request, knowledge_base_id)
     previous = publication(doc)
     if doc.version != payload.expected_version or previous.get("revision", 0) != payload.expected_revision:
         raise HTTPException(409, "文档或复核状态已变化，请重新加载后处理。")
@@ -136,10 +155,10 @@ def update_publication(knowledge_base_id: UUID, document_id: UUID, payload: Publ
 
 
 @router.get("/{knowledge_base_id}/documents/{document_id}/manufacturing-metadata")
-def inspect_manufacturing_metadata(knowledge_base_id: UUID, document_id: UUID, response: Response,
+def inspect_manufacturing_metadata(knowledge_base_id: UUID, document_id: UUID, request: Request, response: Response,
         principal: Principal = Depends(get_current_principal), session: Session = Depends(get_database_session)):
     response.headers["Cache-Control"] = "no-store"
-    doc = authorized_document(session, principal, knowledge_base_id, document_id)
+    doc = authorized_document(session, principal, knowledge_base_id, document_id, request=request)
     raw = (doc.metadata_json or {}).get("manufacturing")
     return dict(document=summary(doc), manufacturing=raw,
                 revision=raw.get("revision", 0) if isinstance(raw, dict) else 0)
@@ -152,6 +171,7 @@ def update_manufacturing_metadata(knowledge_base_id: UUID, document_id: UUID, pa
     response.headers["Cache-Control"] = "no-store"
     session.scalar(select(Tenant).where(Tenant.id == principal.tenant_id).with_for_update())
     doc = authorized_document(session, principal, knowledge_base_id, document_id, lock=True)
+    require_writable_documents(request, knowledge_base_id)
     raw = (doc.metadata_json or {}).get("manufacturing")
     revision = raw.get("revision", 0) if isinstance(raw, dict) else 0
     if doc.version != payload.expected_document_version or revision != payload.expected_revision:
@@ -190,12 +210,16 @@ def update_manufacturing_metadata(knowledge_base_id: UUID, document_id: UUID, pa
 def document_source(knowledge_base_id: UUID, document_id: UUID, request: Request,
         version: int = Query(..., ge=1), principal: Principal = Depends(get_current_principal),
         session: Session = Depends(get_database_session)):
-    doc = authorized_document(session, principal, knowledge_base_id, document_id, permission="viewer")
+    doc = authorized_document(session, principal, knowledge_base_id, document_id,
+        permission="viewer", request=request)
     if not is_published(doc) or doc.status != "ready":
         authorized_document(session, principal, knowledge_base_id, document_id, permission="editor")
     if doc.version != version:
         raise HTTPException(409, "原件版本已变化，请重新查看文档。")
-    manager = ManagedDocumentFileService(storage_dir=request.app.state.settings.document_storage_dir)
+    shared_library = shared_library_for(request, knowledge_base_id)
+    storage_dir = (shared_library.source_storage_dir if shared_library is not None
+        else request.app.state.settings.document_storage_dir)
+    manager = ManagedDocumentFileService(storage_dir=storage_dir)
     scope = RetrievalScope(principal.tenant_id, knowledge_base_id=knowledge_base_id)
     try:
         path = manager.resolve_target_uri(doc.storage_uri, scope=scope)

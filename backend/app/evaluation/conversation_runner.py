@@ -11,8 +11,8 @@ from uuid import UUID
 from ..config import Settings
 from ..db.session import create_database_engine, create_session_factory
 from ..knowledge.answer_service import AnswerService
-from ..knowledge.conversation_service import ConversationAnswerService, ConversationResolver
-from ..knowledge.conversations import ConversationStore
+from ..knowledge.conversation.service import ConversationAnswerService, ConversationResolver
+from ..knowledge.conversation.store import ConversationStore
 from ..knowledge.retrieval_service import RetrievalService
 from ..security.authorization import AuthorizationService
 from .metrics import score_answer, score_generation, summarize_records, summarize_generation
@@ -28,7 +28,7 @@ def evaluate_local_conversations(cases, config, *, save_traces=None):
     try:
         if save_traces:
             stream = save_traces.open('x', encoding='utf-8')
-        service = None  # Initialize paid clients only after identity/scope checks.
+        service = None  # 先校验身份和授权范围，再初始化付费客户端。
         for case in cases:
             turns, conversation_id, store = [], None, None
             record = dict(id=case['id'], status='error', turns=turns)
@@ -56,7 +56,7 @@ def evaluate_local_conversations(cases, config, *, save_traces=None):
                         trace, snapshot = None, None
                         started = time.perf_counter()
                         try:
-                            # Re-verify JWT and current authorization on every turn.
+                            # 每轮都重新校验 JWT 和当前授权。
                             principal = verified_principal(settings, session,
                                                            token_from_environment(profile['token_env']))
                             scope = authorization.require_retrieval_scope(principal=principal, knowledge_base_id=None)
@@ -87,7 +87,7 @@ def evaluate_local_conversations(cases, config, *, save_traces=None):
                             events = snapshot['stages'].get('model_usage', [])
                             turns[-1]['metrics'] = dict(model_usage=dict(
                                 **summarize_usage(events, observed='model_usage' in snapshot['stages']), events=events))
-                            snapshot['error_type'] = type(exc).__name__  # No credential-bearing exception strings.
+                            snapshot['error_type'] = type(exc).__name__  # 避免记录可能含凭据的异常文本。
                             session.rollback()
                         if stream is not None:
                             snapshot.update(id=turn['id'], conversation_case_id=case['id'],
@@ -103,7 +103,7 @@ def evaluate_local_conversations(cases, config, *, save_traces=None):
                 finally:
                     if conversation_id is not None:
                         try:
-                            # Delete only the ID created by this iteration, never existing user sessions.
+                            # 只清理本轮创建的会话 ID，保护用户已有会话。
                             session.rollback()
                             store.delete(conversation_id)
                             record['cleanup'] = 'deleted_owned_evaluation_conversation'

@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
@@ -85,6 +86,29 @@ def test_migration_import_is_idempotent_and_clears_vector_payload(session, scope
     assert sync.run_once() and job.status == "succeeded"
     assert job.payload == {} and len(indexing_vector_store.records) == count
     assert not sync.run_once()
+
+
+def test_delete_handoff_leaves_delete_queued_and_still_imports_vectors(session, scope_data, tmp_path,
+        indexing_vector_store):
+    scope, _, _, doc_id, _ = indexed(session, scope_data, tmp_path)
+    delete_id = uuid4()
+    enqueue_vector_delete(session, scope=scope, document_id=delete_id)
+    delete = session.scalar(select(VectorSyncJob).where(VectorSyncJob.document_id == delete_id))
+    delete.created_at = datetime.now(timezone.utc) - timedelta(seconds=5)
+    records = [{k: v for k, v in row.items() if k not in ("id", "created_at")}
+               for row in indexing_vector_store.records.values()]
+    upsert = VectorSyncJob(tenant_id=scope.tenant_id, knowledge_base_id=scope.knowledge_base_id,
+                           document_id=doc_id, operation="upsert", payload={"records": records})
+    session.add(upsert)
+    session.commit()
+
+    sync = VectorSyncService(session, indexing_vector_store)
+    assert sync.run_once(delete_enabled=False)
+    assert upsert.status == "succeeded"
+    assert delete.status == "queued" and delete.attempt_count == 0
+    assert not sync.run_once(delete_enabled=False)
+    assert sync.run_once()
+    assert delete.status == "succeeded" and delete.attempt_count == 1
 
 
 def test_retired_import_generation_is_not_resurrected(session, scope_data, tmp_path, indexing_vector_store):

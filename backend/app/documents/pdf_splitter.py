@@ -1,3 +1,4 @@
+# PDF 从逐页提取到按版面分块。输出保留页码、章节以及文本和表格的来源信息，便于预览和复核。
 from __future__ import annotations
 
 import hashlib
@@ -55,6 +56,7 @@ class PdfTextExtractionError(ValueError):
         )
 
 
+# 保存单页抽取结果，用于后续 OCR 修订、页眉页脚去重和结构识别。
 @dataclass
 class ExtractedPage:
     number: int
@@ -64,6 +66,7 @@ class ExtractedPage:
     cleaning_traces: list[dict] = field(default_factory=list)
 
 
+# 保存识别后的段落、列表或表格及其页码跨度，供分块时构造引用定位。
 @dataclass
 class PdfUnit:
     kind: str
@@ -183,7 +186,7 @@ def split_pdf(
                    for fix in fixes if fix['after'] in chunk.page_content]
         if applied:
             chunk.metadata['ocr_corrections'] = applied
-    # A corrected name is not certification of all other OCR fields.
+    # 人名修订只覆盖该字段，其他 OCR 字段仍需各自复核。
     return annotate_chunks(chunks)
 
 
@@ -199,6 +202,7 @@ def extract_pdf_pages(
 
     for page_index, page in enumerate(reader.pages):
         page_number = page_index + 1
+        # 优先使用版面解析保留表格和多栏阅读顺序，逐页回退到原生文本层。
         layout_page = layout_pages.get(page_number)
         text = (
             layout_page.text
@@ -229,8 +233,8 @@ def extract_pdf_pages(
             parser = "ocr"
 
         text, trace = clean_text(text, profile="pdf_text", scope={"format":"pdf", "page":page_number})
-        # Keep failed OCR observations; never silently publish a partial PDF.
-        # A genuinely blank native page without images still needs no OCR.
+        # 保留 OCR 失败记录，防止只提取部分内容的 PDF 悄悄进入发布流程。
+        # 没有图像且确实为空白的原生页面可跳过 OCR。
         if text or tables or parser == "ocr":
             extracted.append(
                 ExtractedPage(
@@ -307,8 +311,8 @@ def collect_pdf_units(
                 )
                 continue
 
-            # A wrapped list item is still one item. Do not detach its final
-            # characters into a new paragraph, including across a page break.
+            # 列表项换行后仍属于同一条目。
+            # 跨页时也保留末尾文字在原条目里，避免误拆成新段落。
             previous = units[-1] if units else None
             if (not paragraph_lines and previous and previous.kind == "list"
                     and previous.section_path == tuple(headings)
@@ -450,8 +454,8 @@ def _extract_layout_pages(path: Path) -> dict[int, ExtractedPage]:
                     cleaning_traces=table_traces,
                 )
     except Exception:
-        # Layout extraction is enrichment. Malformed layout data should
-        # still get a chance to use pypdf's simpler text extraction.
+        # 版面解析用于补充结构。遇到异常版面数据时，
+        # 仍可回退到 pypdf 的基础文本提取。
         return {}
     return pages
 
@@ -506,8 +510,8 @@ def _extract_reading_order_text(page) -> str:
 
 
 def _same_text_line(line: list[dict], word: dict) -> bool:
-    # A sub/superscript has a different top but overlaps the body glyphs.
-    # Anchor to the tallest glyph so small symbols cannot drag the next line.
+    # 上标和下标的顶部位置不同，但在垂直方向上可能与正文字符重叠。
+    # 以最高的字符为对齐基准，避免小符号把下一行误归到本行。
     anchor = max(line, key=lambda item: item["bottom"] - item["top"])
     overlap = min(anchor["bottom"], word["bottom"]) - max(anchor["top"], word["top"])
     height = min(anchor["bottom"] - anchor["top"], word["bottom"] - word["top"])
@@ -531,8 +535,8 @@ def _split_word_columns(
     largest_gap, divider = max(gaps)
     if largest_gap < page_width * 0.12:
         return [words]
-    # A gap between word CENTERS is not a gutter: Chinese extractors can
-    # return an entire full-width line as one word, beside short clauses.
+    # 词中心的距离不能用来判断分栏间隙。
+    # 中文提取器可能把通栏长句和旁边的短句各识别成一个词。
     left = [
         word
         for word in words
@@ -624,8 +628,8 @@ def _run_ocr(
             images[0],
             lang=os.getenv("PDF_OCR_LANGUAGE", "chi_sim+eng"),
         )
-        # Opt-in offline candidate: one retry only for truly empty results.
-        # Nonempty output and OCR review markers are never certified here.
+        # 显式启用的离线候选路径，仅对空结果重试一次。
+        # 此处不对非空结果或 OCR 复核标记作认证。
         if not text.strip() and _env_enabled("PDF_OCR_RETRY_EMPTY", default=False):
             text = pytesseract.image_to_string(
                 images[0], lang=os.getenv("PDF_OCR_LANGUAGE", "chi_sim+eng"),
@@ -646,14 +650,14 @@ def _heading_level(line: str) -> int | None:
         line = marker_match.group(2).strip()
     if len(line) > 60:
         return None
-    # Wrapped prose often has no terminal punctuation on its first line.
-    # Commas or a sentence followed by more text contradict a title, even
-    # when mixed font sizes produced a tentative typography heading marker.
+    # 普通正文自动换行后，首行通常没有句末标点。
+    # 逗号或完整句后的续文提示这里是正文，
+    # 即使字号变化使版面解析初步标成标题。
     if re.search(r"[，,；;]|[。！？!?].+", line):
         return None
-    # Numeric prose can begin with a count ("3 次，...") as well as a list.
-    # Do not require a dot/list marker to protect a complete sentence.
-    # Explicit typography markers still take precedence over this text heuristic.
+    # 以数字开头的正文可能在写次数（如“3 次，……”），也可能是列表。
+    # 没有点号或列表标记时，也要保留完整句子的原有归类。
+    # 明确的版式标记仍优先于这项文本判断。
     if marker_level is None and line.endswith(("。", "；", ";", "！", "!", "？", "?")):
         return None
     if not _HEADING_PATTERN.match(line):

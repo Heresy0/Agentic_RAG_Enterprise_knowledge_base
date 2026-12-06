@@ -2,11 +2,11 @@ import json
 
 from langchain_core.documents import Document
 
-from backend.app.knowledge.answer_contract import answer_contract, asks_actual_completion_date
-from backend.app.knowledge.answer_models import GenerationAnswerDraft
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.context_builder import ContextBuilder
-from backend.app.knowledge.parent_context_selection import select_parent_context
+from backend.app.knowledge.answer.contract import answer_contract, asks_actual_completion_date
+from backend.app.knowledge.answer.models import GenerationAnswerDraft
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.context.builder import ContextBuilder
+from backend.app.knowledge.context.parent_selection import select_parent_context
 from backend.app.knowledge.query_planner import QueryPlan, query_plan_scope
 
 

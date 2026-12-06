@@ -2,9 +2,9 @@
 import pytest
 
 from test_answer_service import build_service, answer, make_document
-from backend.app.knowledge.answer_models import GenerationAnswerDraft
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.answer.models import GenerationAnswerDraft
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.context.builder import ContextBuilder
 
 
 def draft(**changes):

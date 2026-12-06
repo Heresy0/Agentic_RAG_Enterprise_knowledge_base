@@ -31,8 +31,8 @@ from backend.app.indexing.worker_heartbeat_service import (  # noqa: E402
     WorkerHeartbeatService,
 )
 from backend.app.indexing.vector_sync_service import VectorSyncService
-from backend.app.knowledge.milvus_store import MilvusVectorStore
-from backend.app.knowledge.keyword_repository import verify_keyword_index  # noqa: E402
+from backend.app.knowledge.retrieval.milvus_store import MilvusVectorStore
+from backend.app.knowledge.retrieval.keyword_repository import verify_keyword_index  # noqa: E402
 
 
 logger = logging.getLogger("backend.app.indexing_worker")
@@ -75,6 +75,10 @@ def _heartbeat_loop(
 
 def main() -> None:
     settings = Settings(milvus_access="write")
+    vector_sync_delete = os.getenv("VECTOR_SYNC_DELETE_ENABLED", "true").strip().lower()
+    if vector_sync_delete not in {"true", "false"}:
+        raise RuntimeError("VECTOR_SYNC_DELETE_ENABLED 必须为 true 或 false")
+    delete_enabled = vector_sync_delete == "true"
     logging.basicConfig(
         level=settings.log_level,
         format="%(message)s",
@@ -198,7 +202,7 @@ def main() -> None:
 
                 processed = worker.run_once()
                 vector_sync = VectorSyncService(session, vector_store)
-                processed = vector_sync.run_once() or processed
+                processed = vector_sync.run_once(delete_enabled=delete_enabled) or processed
                 if monotonic() - last_vector_cleanup >= 3600:
                     last_vector_cleanup = monotonic()
                     try:

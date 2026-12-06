@@ -14,10 +14,10 @@ from test_document_upload_api import api_context, _set_principal
 from test_manufacturing_m4 import m4, TEST_SECRET, dataset
 from test_erpnext_execution import ERPGraph
 from test_erpnext_adapter import config
-from services.erpnext_adapter.app import create_app
+from erpnext_reference import create_app, erpnext_source_descriptor
 from backend.app.integrations.mes import MESConnector
 from backend.app.manufacturing.evaluation_sources import EvaluationSources
-from backend.app.manufacturing.source_registration import erpnext_source_descriptor, LIVE_SOURCE_CONTRACT
+from backend.app.manufacturing.source_registration import LIVE_SOURCE_CONTRACT
 from backend.app.db.business_models import BusinessScopeGrant
 from backend.app.db.quality_models import QARun
 from backend.app.quality.evaluation_worker import QualityEvaluationWorker

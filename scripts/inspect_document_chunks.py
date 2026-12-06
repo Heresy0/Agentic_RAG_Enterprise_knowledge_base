@@ -10,7 +10,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend.app.documents.chunk_quality import summarize_quality  # noqa: E402
-from backend.app.knowledge.rag import CHUNKING_VERSION, split_file  # noqa: E402
+from backend.app.documents.file_splitter import split_file  # noqa: E402
+from backend.app.knowledge.rag import CHUNKING_VERSION  # noqa: E402
 
 
 def main() -> int:

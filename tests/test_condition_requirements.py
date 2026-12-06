@@ -1,8 +1,8 @@
 from types import SimpleNamespace
 
-from backend.app.knowledge.answer_coverage import coverage_errors, question_requirements
-from backend.app.knowledge.answer_models import AnswerClaim, GenerationAnswerDraft
-from backend.app.knowledge.condition_requirements import condition_requirements
+from backend.app.knowledge.answer.coverage import coverage_errors, question_requirements
+from backend.app.knowledge.answer.models import AnswerClaim, GenerationAnswerDraft
+from backend.app.knowledge.answer.condition_requirements import condition_requirements
 
 
 def context(*texts):

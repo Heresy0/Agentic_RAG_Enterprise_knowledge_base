@@ -9,6 +9,8 @@ EXECUTION_SCHEMA = 'work-order-execution-v1'
 StartValue = Annotated[str, StringConstraints(strict=True, max_length=40)]
 
 
+# 定位请求所选的执行记录。ERPNext 用工序行 ID 和作业卡 ID，OpenMES 用批次 ID 和步骤 ID。
+# 校验器要求子记录携带父记录 ID，两套执行层级不能在同一请求中混用。
 class ExecutionSelection(Contract):
     operation_id: Identifier | None = Field(default=None, exclude_if=lambda value: value is None)
     job_card_id: Identifier | None = Field(default=None, exclude_if=lambda value: value is None)

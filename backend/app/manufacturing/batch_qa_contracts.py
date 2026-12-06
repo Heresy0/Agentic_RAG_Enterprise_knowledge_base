@@ -9,6 +9,7 @@ from .batch_contracts import BatchChoice, StepChoice
 SCHEMA = 'openmes-work-order-v1'
 
 
+# OpenMES 问答使用这份工单、批次与步骤的来源投影。work_order_id 是源记录身份，work_order_number 是原工单编号。
 class BatchWorkOrderRecord(WorkOrderRecord):
     schema_version: Literal['openmes-work-order-v1'] = SCHEMA
     work_order_number: Text
@@ -42,6 +43,7 @@ class BatchWorkOrderContext(WorkOrderContext):
     record: BatchWorkOrderRecord
 
 
+# 将执行查询结果转换为问答记录，并按选中的层级及配置生成本次来源修订。
 def qa_record(execution):
     values=execution.work_order.model_dump(mode='json',exclude={'source_revision'})
     values.update(schema_version=SCHEMA,work_order_number=execution.work_order_number,

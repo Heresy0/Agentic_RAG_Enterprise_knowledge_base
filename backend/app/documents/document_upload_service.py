@@ -1,3 +1,4 @@
+# 连接上传接口与索引队列。服务在暂存文件后检查租户容量，再登记文档和候选版本的处理任务。
 import logging
 
 from dataclasses import dataclass
@@ -73,6 +74,7 @@ class DocumentUploadService:
             session
         )
 
+    # 接收上传文件流和目标知识库范围，返回文档记录及已排队的索引任务供接口查询。
     def upload(
         self,
         *,
@@ -146,6 +148,7 @@ class DocumentUploadService:
                 target_version = 1
 
             elif document.status == "ready":
+                # 已索引文档的当前版本由 Worker 切换，此处只确定候选文件的目标版本。
                 candidate_is_unchanged = (
                     document.file_name
                     == staged_document.file_name
@@ -183,6 +186,7 @@ class DocumentUploadService:
                 target_version = document.version
                 self._session.flush()
 
+            # 文档记录、队列任务和上传审计在同一次提交后对其他会话可见。
             indexing_job = self._job_service.create(
                 scope=scope,
                 document_id=document.id,

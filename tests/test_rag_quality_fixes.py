@@ -4,13 +4,13 @@ from test_answer_service import make_document, build_service, answer
 from test_answer_repair import repair_service, draft
 from test_evidence_feedback import setup, complete, missing, QUESTION, budget
 from backend.app.evaluation.trace import capture_trace
-from backend.app.knowledge.answer_models import AnswerClaim, AnswerDraft, GenerationAnswerDraft
-from backend.app.knowledge.answer_completion import complete_explicit_cause
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.answer_coverage import question_requirements
-from backend.app.knowledge.calculation_repair import normalize_calculations, verified_calculation_repair
-from backend.app.knowledge.calculation_service import compute
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.answer.models import AnswerClaim, AnswerDraft, GenerationAnswerDraft
+from backend.app.knowledge.answer.completion import complete_explicit_cause
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.answer.coverage import question_requirements
+from backend.app.knowledge.answer.calculation_repair import normalize_calculations, verified_calculation_repair
+from backend.app.knowledge.answer.calculation_service import compute
+from backend.app.knowledge.context.builder import ContextBuilder
 from backend.app.security.authorization import AuthorizationDenied
 
 

@@ -34,6 +34,7 @@ def summarize(records, budget):
         usage=usage, budget=budget.snapshot(), limitation="本地服务单次运行；字面代理须结合人工复核。失败任务用量为已完成记录小计，完整账本按 job_id 查询。")
 
 
+# 后台领取评测任务。按任务申请者的有效授权逐题调用问答服务，写回评测结果供人工复核和发布检查。
 class QualityEvaluationWorker:
     def __init__(self, session_factory, settings, answer_service, *, allow_model_calls=True):
         self.factory, self.settings, self.answer = session_factory, settings, answer_service
@@ -46,6 +47,7 @@ class QualityEvaluationWorker:
         return Principal(user.id, user.tenant_id, user.external_subject)
 
     def active(self, session, job_id, token):
+        # 写结果和续租共用这一检查，取消或回收后旧 Worker 的令牌立即失效。
         job = session.scalar(select(Job).where(Job.id == job_id).with_for_update().execution_options(populate_existing=True))
         if (job is None or job.status != "running" or job.lease_token != token or
                 job.lease_expires_at is None or utc(job.lease_expires_at) <= datetime.now(timezone.utc)):
@@ -57,6 +59,7 @@ class QualityEvaluationWorker:
             job = self.active(session, job_id, token)
             principal = self.principal(session, job)
             store = VerificationStore(session, principal, self.settings)
+            # 单题执行期间只复核当前样本，收尾时再复核任务的全部输入。
             if sample is None:
                 store.get_job(job.id, require_current=True)
             else:
@@ -138,8 +141,8 @@ class QualityEvaluationWorker:
                                 commit_success=lambda result, selected, observed: business_observation.update(observed),
                                 check_lease=guard, frozen_input=sample)
                             return response
-                    # Model guards run in synchronous generation threads. Source
-                    # checks use their own client; the shared service owns its loop.
+                    # 模型守卫在同步生成线程中运行。
+                    # 来源核对使用独立客户端，共享服务持有自己的事件循环。
                     response = asyncio.run(manufacturing_answer())
                 elif sample.get("input_kind", "document") == "document":
                     response = self.answer.answer(sample["question"], scope=scope, session=session)
@@ -167,7 +170,7 @@ class QualityEvaluationWorker:
             record["response_binding"] = digest(dict(sample=sample, response=answer, context=context,
                 **({"manufacturing_observation": business_observation} if business_observation else {}),
                 runtime=runtime_config(self.settings)))
-            session.rollback()  # Evaluation never writes QA/conversation business state.
+            session.rollback()  # 评测过程不写入问答和会话的业务状态。
             return record
 
     def progress(self, job_id, token, records, budget, *, final=False, error=None):
@@ -186,6 +189,7 @@ class QualityEvaluationWorker:
                 job.lease_expires_at = datetime.now(timezone.utc) + timedelta(seconds=180)
             session.commit()
 
+    # 处理一次队列领取。有任务被领取时返回 True，执行结果另存到任务记录。
     def run_once(self):
         self.recover_stale()
         claimed = self.claim()
@@ -208,7 +212,7 @@ class QualityEvaluationWorker:
             self.guard(job_id, token)
             self.progress(job_id, token, records, budget, final=True)
         except Exception as exc:
-            # Errors never contain credentials, provider response bodies or arbitrary model text.
+            # 错误记录过滤凭据、供应商响应正文及任意模型文本。
             try: self.progress(job_id, token, records, budget, final=True, error=type(exc).__name__)
-            except EvaluationStopped: pass  # A cancelled/recovered job fences this worker out.
+            except EvaluationStopped: pass  # 任务被取消或回收后，当前 Worker 将失去写入资格。
         return True

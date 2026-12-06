@@ -33,7 +33,13 @@ ERPNext 通过固定的 Work Order REST 资源读取；专用 API 用户只具�
 
 ERPNext 的 `Work Order.actual_start_date` 由其作业卡流程回写；首期仅读取这个已登记的工单字段。作业卡计时已经开始但尚未回写工单时，仍按源工单的空值处理，不把计划时间、当前时间或未提交的作业卡时间补为工单实际开工。
 
-适配服务入口为 `services.erpnext_adapter.main:app`，配置样例见[字段与公司映射](../config/erpnext_adapter.example.json)、[平台源配置](../config/erpnext_sources.example.json)，部署覆盖文件见[适配服务 Compose](../deploy/erpnext/adapter.compose.yaml)。`ERPNEXT_API_KEY`、`ERPNEXT_API_SECRET`、`ERP_ADAPTER_READ_TOKEN` 只进入本机私有环境文件。平台源配置使用 `http://erpnext-adapter:8011`，仅候选 API 加入该私有网络。适配服务没有写路由，不暴露通用 ERP REST 代理，也不提供伪造的冻结夹具接口；ERPNext 来源尚未登记冻结评测时，质量样本审核/导出仍停止。
+当前 ERPNext 适配服务由 [Go 模块](../services/erpnext_adapter_go/main.go)提供。[适配服务 Compose](../deploy/erpnext/adapter.compose.yaml)构建独立镜像，在 ERPNext 私网监听 `erpnext-adapter:8011`。配置样例见[字段与公司映射](../config/erpnext_adapter.example.json)和[平台源配置](../config/erpnext_sources.example.json)。`ERPNEXT_API_KEY`、`ERPNEXT_API_SECRET`、`ERP_ADAPTER_READ_TOKEN` 由现有私有环境文件传入。服务开放经过授权的固定只读接口，质量样本审核和导出仍使用平台的来源登记校验。
+
+已有站点只构建并更新适配器服务：
+
+```powershell
+docker compose --env-file tmp/本轮ERPNext/deployment/deployment.env -f deploy/erpnext/compose.yaml -f deploy/erpnext/adapter.compose.yaml up -d --no-deps --build --wait adapter
+```
 
 源配置的租户须与平台数据库映射一致；给 `erpnext-hc` 单独配置业务 `view` 授权，ERP 账号不能替代 Keycloak 身份和知识库权限。首期不授予该来源的质量 `review` 权限，不将模拟夹具登记复制成真实 ERP 登记。
 
@@ -98,7 +104,7 @@ GET /api/manufacturing/work-orders/{work_order_id}/context?operation_id=...&job_
 
 数据库迁移 `f2b8c0a961d3` 为 `conversation_business_bindings` 增加可空工序/卡编号，旧会话保持可读；同一会话不能换卡继续回答。存在这些绑定时降级迁移会拒绝丢失选择边界，回滚应用应先保留数据库并停止候选，不强制删除绑定。
 
-在已完成 E0～E2 的专用站点，可复制最新[演示脚本](../services/erpnext_adapter/provision_demo.py)，调用 `frappe._knowledge_demo_setup.execution_demo` 创建新的 `ERP-WO-EXECUTION`，不重复初始化旧资料。此管理员工具只用于本机演示夹具，适配服务没有通往它的路由。新工单包含 OP-20、OP-30；OP-20 有一张已提交卡、一张较晚计时的草稿卡和一张时间未知的卡，供验证三层时间及来源变更。ERP 来源的质量审核/冻结评测仍未开放，旧开发和正式问答失败状态不变。
+在已完成 E0～E2 的专用站点，可复制[演示脚本](../deploy/erpnext/provision_demo.py)，调用 `frappe._knowledge_demo_setup.execution_demo` 创建新的 `ERP-WO-EXECUTION`，不重复初始化旧资料。此管理员工具只用于本机演示夹具，适配服务没有通往它的路由。新工单包含 OP-20、OP-30；OP-20 有一张已提交卡、一张较晚计时的草稿卡和一张时间未知的卡，供验证三层时间及来源变更。ERP 来源的质量审核/冻结评测仍未开放，旧开发和正式问答失败状态不变。
 
 ### 2026-11-09 E3 实测与交付
 
@@ -129,12 +135,12 @@ docker compose --env-file tmp/erpnext-quality-20261109-r1/deployment.env -f depl
 docker compose -f tmp/erpnext-quality-20261109-r1/compose.json ps
 ```
 
-新环境先完成 E0 的新站点初始化，再用 ERP 页面建立公司和制造数据，或在本次专用 `erpnext.localhost` 站点使用[演示初始化脚本](../services/erpnext_adapter/provision_demo.py)。该脚本在 ERP 容器内通过 Frappe 正常文档 insert/submit 创建公司、BOM、工单、作业卡和只读用户；输入文件是私有 JSON，仅包含随机生成的 `api_key` / `api_secret`，复制至 `/tmp/erpnext-seed-input.json` 后执行：
+新环境先完成 E0 的新站点初始化，再用 ERP 页面建立公司和制造数据，或在本次专用 `erpnext.localhost` 站点使用[演示初始化脚本](../deploy/erpnext/provision_demo.py)。该脚本在 ERP 容器内通过 Frappe 正常文档 insert/submit 创建公司、BOM、工单、作业卡和只读用户；输入文件是私有 JSON，仅包含随机生成的 `api_key` / `api_secret`，复制至 `/tmp/erpnext-seed-input.json` 后执行：
 
 ```powershell
 # 本机参数示例；新环境替换目录并准备新的私有输入文件，不覆盖已有数据。
 $erpComposeArgs = @('--env-file', 'tmp/erpnext-phase1-20261109-r1/deployment/deployment.env', '-f', 'deploy/erpnext/compose.yaml')
-docker compose @erpComposeArgs cp services/erpnext_adapter/provision_demo.py backend:/home/frappe/frappe-bench/apps/frappe/frappe/_knowledge_demo_setup.py
+docker compose @erpComposeArgs cp deploy/erpnext/provision_demo.py backend:/home/frappe/frappe-bench/apps/frappe/frappe/_knowledge_demo_setup.py
 docker compose @erpComposeArgs cp tmp/erpnext-phase1-20261109-r1/erpnext-seed-input.json backend:/tmp/erpnext-seed-input.json
 docker compose @erpComposeArgs exec -T backend bench --site erpnext.localhost execute frappe._knowledge_demo_setup.run
 ```
