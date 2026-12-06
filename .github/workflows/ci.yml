@@ -110,7 +110,9 @@ jobs:
           node --test tests/frontend/auth.test.mjs tests/frontend_conversations.test.cjs
 
       - name: Compile
-        run: python -m compileall backend scripts
+        run: |
+          python -m compileall backend scripts
+          bash -n deploy/tokyo/request_release.sh
 
       - name: Prepare and verify versioned evaluation corpus
         run: |
