@@ -1,0 +1,103 @@
+name: Tokyo production release
+
+on:
+  push:
+    branches:
+      - release/tokyo
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_REPOSITORY: ghcr.io/heresy0/enterprise-knowledge-tokyo
+
+jobs:
+  ci:
+    name: Release CI
+    uses: ./.github/workflows/ci.yml
+
+  candidate:
+    name: Build and publish Tokyo candidate
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - name: Check out the tested release commit
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify the release commit
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the candidate
+        id: publish
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_REPOSITORY }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Record the exact image for review
+        env:
+          IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          {
+            printf '## Tokyo production candidate\n\n'
+            printf -- '- Release commit `%s`\n' "$GITHUB_SHA"
+            printf -- '- Image `%s@%s`\n' "$IMAGE_REPOSITORY" "$IMAGE_DIGEST"
+            printf '\nGitHub approval records the reviewed candidate for a separate production rollout.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  approval:
+    name: Approve Tokyo production candidate
+    needs: candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: production-tokyo
+      deployment: false
+    concurrency:
+      group: production-tokyo
+      cancel-in-progress: false
+    steps:
+      - name: Check the candidate is still at the release branch tip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          current_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/tokyo" --jq '.object.sha')
+          if [[ "$current_commit" != "$GITHUB_SHA" ]]; then
+            printf 'The release branch now points to %s. Review that candidate instead.\n' "$current_commit" >&2
+            exit 1
+          fi
+
+      - name: Record the production approval for the operator
+        env:
+          IMAGE_DIGEST: ${{ needs.candidate.outputs.digest }}
+        run: |
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          {
+            printf '## Tokyo candidate approved\n\n'
+            printf -- '- Release commit `%s`\n' "$GITHUB_SHA"
+            printf -- '- Image `%s@%s`\n' "$IMAGE_REPOSITORY" "$IMAGE_DIGEST"
+            printf '\nThe production rollout is a separate operator action.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
