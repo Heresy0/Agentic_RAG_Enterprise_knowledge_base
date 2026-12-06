@@ -134,13 +134,17 @@ services:
     build:
       context: ./services/vector_sync_worker_go
     restart: "on-failure:3"
-    networks: [dependencies]
+    networks:
+      dependencies:
+        aliases: [vector-sync-worker]
+    expose: ["9091"]
     env_file:
       - {path: "${UNIFIED_PRIVATE_DIR:?Set UNIFIED_PRIVATE_DIR}/vector-sync-go.env", format: raw, required: false}
     environment:
       VECTOR_SYNC_DELETE_ENABLED: ${VECTOR_SYNC_DELETE_ENABLED:-true}
       VECTOR_SYNC_MILVUS_TOKEN: ""
       VECTOR_SYNC_MILVUS_TOKEN_FILE: /run/secrets/milvus_worker_token
+      VECTOR_SYNC_METRICS_ADDR: ":9091"
     secrets:
       - {source: knowledge_worker_token, target: milvus_worker_token}
     entrypoint:

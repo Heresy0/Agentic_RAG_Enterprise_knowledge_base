@@ -49,6 +49,19 @@ docker compose @composeArgs ps vector_sync_worker index_worker
 
 Go 容器出错退出时最多重启三次。排查启动问题时用 `docker compose @composeArgs logs vector_sync_worker`，并检查私有变量和只读令牌挂载。
 
+## Prometheus 监控
+
+`--run` 模式在 `VECTOR_SYNC_METRICS_ADDR` 有值时提供 `GET /metrics`。本地可设为 `127.0.0.1:9091`，统一 Compose 在依赖网络上使用 `vector-sync-worker:9091`。目标注册方式见[统一工作台监控说明](../../deploy/unified_workspace/README.md#可选-go-向量删除监控)。
+
+| 指标 | 含义 |
+| --- | --- |
+| `enterprise_vector_sync_worker_job_attempts_total` | 已提交任务结果的删除尝试次数，按成功、等待重试或终止失败分组 |
+| `enterprise_vector_sync_worker_job_attempt_duration_seconds` | 从认领任务到提交结果的耗时分布 |
+| `enterprise_vector_sync_worker_polls_total` | 有任务、空队列和事务错误的轮询次数 |
+| `enterprise_vector_sync_worker_last_successful_poll_timestamp_seconds` | 最近一次成功轮询的 Unix 时间戳，空队列也会更新 |
+
+`up{job="enterprise-vector-sync-worker"}` 反映指标接口的可达性。结合轮询错误和成功轮询时间可以判断 Worker 能否持续处理队列。
+
 ## 切回 Python
 
 先停止 Go，再将 `compose.env` 中的 `VECTOR_SYNC_DELETE_ENABLED` 改回 `true`，使用同一 Compose 项目重新创建 Python 索引 Worker。

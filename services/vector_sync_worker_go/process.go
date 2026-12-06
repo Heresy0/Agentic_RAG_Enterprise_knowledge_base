@@ -33,7 +33,13 @@ WHERE id = $1::uuid AND operation = 'delete' AND status = 'queued'`
 
 // processOnce holds the claim lock until the remote attempt and state update
 // finish. If the transaction rolls back, replay will use the same scoped filter.
-func processOnce(ctx context.Context, db *sql.DB, deleteVectors func(context.Context, string) error, deleteTimeout time.Duration) (bool, error) {
+func processOnce(
+	ctx context.Context,
+	db *sql.DB,
+	deleteVectors func(context.Context, string) error,
+	deleteTimeout time.Duration,
+	recordAttempt func(operation, outcome string, elapsed time.Duration),
+) (bool, error) {
 	if deleteVectors == nil || deleteTimeout <= 0 {
 		return false, errors.New("vector deletion requires a client and a positive timeout")
 	}
@@ -48,6 +54,7 @@ func processOnce(ctx context.Context, db *sql.DB, deleteVectors func(context.Con
 	if err != nil || !found {
 		return false, err
 	}
+	started := time.Now()
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -102,6 +109,13 @@ func processOnce(ctx context.Context, db *sql.DB, deleteVectors func(context.Con
 		return false, fmt.Errorf("commit delete transaction: %w", err)
 	}
 
+	if recordAttempt != nil {
+		outcome := status
+		if status == "queued" {
+			outcome = "retry"
+		}
+		recordAttempt("delete", outcome, time.Since(started))
+	}
 	if errorKind != "" {
 		log.Printf("event=vector_sync.delete_failure job=%s status=%s attempt=%d error_type=%s",
 			job.ID, status, attempt, errorKind)

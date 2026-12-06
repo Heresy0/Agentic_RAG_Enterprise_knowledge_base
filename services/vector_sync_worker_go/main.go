@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -71,20 +72,35 @@ func run(ctx context.Context, args []string) error {
 	if *deleteTest {
 		jobCtx, cancel := context.WithTimeout(ctx, jobTimeout)
 		defer cancel()
-		processed, err := processOnce(jobCtx, db, milvus.delete, deleteTimeout)
+		processed, err := processOnce(jobCtx, db, milvus.delete, deleteTimeout, nil)
 		if err == nil && !processed {
 			fmt.Println("no due delete job")
 		}
 		return err
 	}
 
+	var metrics *vectorWorkerMetrics
+	var recordAttempt func(operation, outcome string, elapsed time.Duration)
+	if address := strings.TrimSpace(os.Getenv("VECTOR_SYNC_METRICS_ADDR")); address != "" {
+		metrics = newVectorWorkerMetrics()
+		stopMetrics, err := startMetricsServer(address, metrics.handler())
+		if err != nil {
+			return err
+		}
+		defer stopMetrics()
+		recordAttempt = metrics.recordAttempt
+	}
+
 	log.Print("vector sync delete worker started")
 	for ctx.Err() == nil {
 		jobCtx, cancel := context.WithTimeout(ctx, jobTimeout)
-		processed, err := processOnce(jobCtx, db, milvus.delete, deleteTimeout)
+		processed, err := processOnce(jobCtx, db, milvus.delete, deleteTimeout, recordAttempt)
 		cancel()
 		if ctx.Err() != nil {
 			break
+		}
+		if metrics != nil {
+			metrics.recordPoll(processed, err)
 		}
 		if err != nil {
 			log.Printf("vector sync iteration: %v", err)

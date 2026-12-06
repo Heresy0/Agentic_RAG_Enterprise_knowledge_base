@@ -27,29 +27,30 @@ func TestProcessOnceUpdatesDeleteJobState(t *testing.T) {
 		remoteErr     error
 		waitForExpiry bool
 		wantStatus    string
+		wantOutcome   string
 		wantErrorKind string
 		wantDelay     int64
 	}{
-		{name: "success", payload: processTestPayload, wantStatus: "succeeded"},
+		{name: "success", payload: processTestPayload, wantStatus: "succeeded", wantOutcome: "succeeded"},
 		{
 			name: "retry", payload: processTestPayload, remoteErr: privateError,
-			wantStatus: "queued", wantErrorKind: "MilvusDeleteFailed", wantDelay: 5,
+			wantStatus: "queued", wantOutcome: "retry", wantErrorKind: "MilvusDeleteFailed", wantDelay: 5,
 		},
 		{
 			name: "attempt timeout still records a retry", payload: processTestPayload, attemptCount: 1, waitForExpiry: true,
-			wantStatus: "queued", wantErrorKind: "MilvusDeleteTimeout", wantDelay: 10,
+			wantStatus: "queued", wantOutcome: "retry", wantErrorKind: "MilvusDeleteTimeout", wantDelay: 10,
 		},
 		{
 			name: "invalid filter never reaches Milvus", payload: `{}`, attemptCount: 2,
-			wantStatus: "queued", wantErrorKind: "InvalidDeleteJob", wantDelay: 15,
+			wantStatus: "queued", wantOutcome: "retry", wantErrorKind: "InvalidDeleteJob", wantDelay: 15,
 		},
 		{
 			name: "tentative attempt ten exhausts retries", payload: processTestPayload, attemptCount: 9, remoteErr: privateError,
-			wantStatus: "failed", wantErrorKind: "MilvusDeleteFailed", wantDelay: 50,
+			wantStatus: "failed", wantOutcome: "failed", wantErrorKind: "MilvusDeleteFailed", wantDelay: 50,
 		},
 		{
 			name: "legacy attempts cap retry delay", payload: processTestPayload, attemptCount: 12, remoteErr: privateError,
-			wantStatus: "failed", wantErrorKind: "MilvusDeleteFailed", wantDelay: 60,
+			wantStatus: "failed", wantOutcome: "failed", wantErrorKind: "MilvusDeleteFailed", wantDelay: 60,
 		},
 	}
 	for _, tt := range tests {
@@ -62,7 +63,7 @@ func TestProcessOnceUpdatesDeleteJobState(t *testing.T) {
 			if tt.waitForExpiry {
 				deleteTimeout = time.Millisecond
 			}
-			done, err := processOnce(context.Background(), database, func(ctx context.Context, filter string) error {
+			deleteVectors := func(ctx context.Context, filter string) error {
 				session.events = append(session.events, "delete")
 				if filter != processTestFilter {
 					t.Errorf("delete filter = %q", filter)
@@ -75,14 +76,24 @@ func TestProcessOnceUpdatesDeleteJobState(t *testing.T) {
 					return ctx.Err()
 				}
 				return tt.remoteErr
-			}, deleteTimeout)
+			}
+			recordAttempt := func(operation, outcome string, elapsed time.Duration) {
+				session.events = append(session.events, "record")
+				if operation != "delete" || outcome != tt.wantOutcome {
+					t.Errorf("recorded attempt = (%q, %q), want (delete, %q)", operation, outcome, tt.wantOutcome)
+				}
+				if elapsed < 0 || (tt.waitForExpiry && elapsed < deleteTimeout) {
+					t.Errorf("recorded attempt duration %v did not include the Milvus attempt", elapsed)
+				}
+			}
+			done, err := processOnce(context.Background(), database, deleteVectors, deleteTimeout, recordAttempt)
 			if err != nil || !done {
 				t.Fatalf("processOnce = (%t, %v)", done, err)
 			}
 
-			wantEvents := []string{"begin", "claim", "delete", "update", "commit"}
+			wantEvents := []string{"begin", "claim", "delete", "update", "commit", "record"}
 			if tt.wantErrorKind == "InvalidDeleteJob" {
-				wantEvents = []string{"begin", "claim", "update", "commit"}
+				wantEvents = []string{"begin", "claim", "update", "commit", "record"}
 			}
 			if !slices.Equal(session.events, wantEvents) {
 				t.Fatalf("events = %v, want %v", session.events, wantEvents)
@@ -109,7 +120,7 @@ func TestProcessOnceRollsBackWithoutUpdatingWhenNoJobIsClaimed(t *testing.T) {
 	done, err := processOnce(context.Background(), database, func(context.Context, string) error {
 		t.Error("Milvus was called without a claimed job")
 		return nil
-	}, time.Second)
+	}, time.Second, nil)
 	if done || err != nil || !slices.Equal(session.events, []string{"begin", "claim", "rollback"}) {
 		t.Fatalf("processOnce = (%t, %v), events %v", done, err, session.events)
 	}
@@ -132,10 +143,14 @@ func TestProcessOnceDoesNotReportUncommittedDelete(t *testing.T) {
 			database := sql.OpenDB(session)
 			t.Cleanup(func() { database.Close() })
 
-			done, err := processOnce(context.Background(), database, func(context.Context, string) error {
+			deleteVectors := func(context.Context, string) error {
 				session.events = append(session.events, "delete")
 				return nil
-			}, time.Second)
+			}
+			recordAttempt := func(operation, outcome string, _ time.Duration) {
+				t.Errorf("recorded an uncommitted %s attempt as %s", operation, outcome)
+			}
+			done, err := processOnce(context.Background(), database, deleteVectors, time.Second, recordAttempt)
 			wantEvents := []string{"begin", "claim", "delete", "update", tt.finalEvent}
 			if done || err == nil || !slices.Equal(session.events, wantEvents) {
 				t.Fatalf("processOnce = (%t, %v), events %v, want %v", done, err, session.events, wantEvents)
@@ -156,7 +171,7 @@ func TestProcessOnceRollsBackWhenOuterContextIsCanceled(t *testing.T) {
 		session.events = append(session.events, "delete")
 		cancel()
 		return nil
-	}, time.Second)
+	}, time.Second, nil)
 	if done || !errors.Is(err, context.Canceled) {
 		t.Fatalf("processOnce = (%t, %v), want cancellation", done, err)
 	}

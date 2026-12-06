@@ -100,6 +100,18 @@ docker compose --env-file tmp/unified-workspace-portable/compose.env -f compose.
 
 质量Worker使用现有`--allow-model-calls`模式，会处理已排队且有预算授权的任务。迁移时先核对旧队列再启用，不为验证模板新建评测任务。API仍可按用户提问调用模型；模板不自动发问、索引或运行黄金题。
 
+## 可选 Go 向量删除监控
+
+启用 `vector-sync-go` 后，Go Worker 在依赖网络内通过 `vector-sync-worker:9091/metrics` 提供指标。使用现有 Prometheus 时，将 `UNIFIED_DEPENDENCY_NETWORK` 设置为它已经加入、且可访问 PostgreSQL 和 Milvus 的 Docker 网络。本机基础 Compose 的这条网络为 `enterprise_knowladge_default`。`9091` 仅供容器网络访问。
+
+根目录 `compose.yaml` 将 `monitoring/vector-sync-targets` 只读挂载给 Prometheus。作业 `enterprise-vector-sync-worker` 从该目录动态发现 JSON 目标。监控服务加载此配置后，在启用 Go Worker 的部署中复制目标示例。
+
+```powershell
+Copy-Item monitoring/vector-sync-targets/vector-sync-worker.json.example monitoring/vector-sync-targets/vector-sync-worker.json
+```
+
+用 `up{job="enterprise-vector-sync-worker"}` 核对抓取状态。多个部署共享同一依赖网络时，把 JSON 里的目标改为对应 Go Worker 的唯一容器 DNS 名称。默认只保留 `.json.example`，没有活跃的 Go 抓取目标。停用 Go Worker 时，删除本地目标文件或将其内容设为 `[]`。
+
 ## 可选文档列表缓存
 
 文档列表缓存默认关闭。启用前，先确认目标工作区的 PostgreSQL
