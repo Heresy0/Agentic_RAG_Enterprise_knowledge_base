@@ -12,12 +12,12 @@ sys.path.insert(0, str(ROOT))
 from scripts.diagnose_manufacturing_selection_failures import (
     read, digest, reconstruct, hits, manufacturing_answer_context,
 )
-from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.answer_coverage import requirement_prompt
-from backend.app.knowledge.answer_repair import REPAIR_PROMPT
-from backend.app.knowledge.output_contract import validate_output, prepare_draft, with_manufacturing_rules
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.answer.coverage import requirement_prompt
+from backend.app.knowledge.answer.repair import REPAIR_PROMPT
+from backend.app.knowledge.answer.output_contract import validate_output, prepare_draft, with_manufacturing_rules
+from backend.app.knowledge.context.builder import ContextBuilder
 from backend.app.manufacturing.generation_selection import GroundedDraft
 from backend.app.manufacturing.source_statements import source_units
 from langchain_core.documents import Document
@@ -147,7 +147,10 @@ def local_probe(old, new, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
-    out = parser.parse_args().out.resolve(); out.relative_to(ROOT/'tmp'); out.mkdir(exist_ok=False)
+    args = parser.parse_args()
+    if (ROOT / 'backend/app/knowledge/answer').is_dir():
+        parser.error('Run this diagnosis from the original source revision matching the frozen run.')
+    out = args.out.resolve(); out.relative_to(ROOT/'tmp'); out.mkdir(exist_ok=False)
     cases = {c['id']:c for c in map(json.loads, (GOLD/'cases.jsonl').read_text(encoding='utf-8').splitlines())}
     protected = [GOLD/name for name in ('cases.jsonl', 'sources.json', 'review_policy.json', 'manifest.json')]
     for run in (OLD, NEW):

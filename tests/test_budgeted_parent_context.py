@@ -12,8 +12,8 @@ import pytest
 from backend.app.evaluation.reporting import quality_layers
 from backend.app.evaluation.runner import score_trace
 from backend.app.evaluation.trace import capture_trace, record_context, record_scope
-from backend.app.knowledge.context_builder import ContextBuilder
-from backend.app.knowledge.parent_context_selection import (
+from backend.app.knowledge.context.builder import ContextBuilder
+from backend.app.knowledge.context.parent_selection import (
     BudgetedParentSelector, SectionSelection, parent_selection_scope,
 )
 from backend.app.knowledge.query_planner import QueryPlan, query_plan_scope
@@ -264,7 +264,7 @@ def test_two_overflowing_parents_do_not_create_a_model_call_per_parent():
 
 def test_answer_service_uses_selection_and_generation_in_the_same_request(monkeypatch):
     from test_answer_service import build_service, answer, TEST_SCOPE
-    from backend.app.knowledge.answer_models import AnswerDraft, AnswerClaim
+    from backend.app.knowledge.answer.models import AnswerDraft, AnswerClaim
     document = parent()
     document.metadata.update(tenant_id=str(TEST_SCOPE.tenant_id), knowledge_base_id=str(TEST_SCOPE.knowledge_base_id))
     original = deepcopy(document)
@@ -285,7 +285,7 @@ def test_answer_service_uses_selection_and_generation_in_the_same_request(monkey
 
 def test_unresolved_parent_budget_refuses_before_answer_generation(monkeypatch):
     from test_answer_service import build_service, answer, TEST_SCOPE
-    from backend.app.knowledge.answer_models import AnswerDraft
+    from backend.app.knowledge.answer.models import AnswerDraft
     document = parent()
     document.metadata.update(tenant_id=str(TEST_SCOPE.tenant_id), knowledge_base_id=str(TEST_SCOPE.knowledge_base_id))
     service, _, model, *_ = build_service(monkeypatch, model_result=AnswerDraft(answerable=False), documents=[document])

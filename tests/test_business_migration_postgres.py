@@ -16,7 +16,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.app.db.models import Tenant, User, KnowledgeBase, AuditEvent
+from backend.app.db.models import AuditEvent, KnowledgeBase, KnowledgeDocument, Tenant, User
 from backend.app.db.conversation_models import Conversation
 from backend.app.db.quality_models import QARun
 from backend.app.db.business_models import BusinessScopeGrant, ConversationBusinessBinding, QARunBusinessScope
@@ -40,7 +40,8 @@ def database():
         with control.begin() as connection: connection.execute(text(f'CREATE SCHEMA "{schema}"'))
         created=True
         with engine.begin() as connection:
-            for model in (Tenant,User,KnowledgeBase,Conversation,QARun,AuditEvent): model.__table__.create(connection)
+            for model in (Tenant, User, KnowledgeBase, KnowledgeDocument, Conversation, QARun, AuditEvent):
+                model.__table__.create(connection)
         yield engine
     finally:
         engine.dispose()
@@ -62,14 +63,15 @@ def seed(connection):
 
 def test_alembic_graph_upgrade_matches_models_and_preserves_old_rows(database):
     script=ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_current_head()=="e9b2d4f60713"
+    expected_head = script.get_current_head()
+    assert expected_head is not None
     with database.begin() as connection:
         ids=seed(connection)
         context=MigrationContext.configure(connection,opts={"fn":lambda revisions,_:script._upgrade_revs("head",revisions)})
         with Operations.context(context):
             context.stamp(script,MIGRATION.down_revision)
             context.run_migrations();context.run_migrations()
-        assert connection.scalar(text("SELECT version_num FROM alembic_version"))=="e9b2d4f60713"
+        assert context.get_current_heads() == (expected_head,)
         inspector=inspect(connection)
         for model in MODELS:
             assert {c["name"] for c in inspector.get_columns(model.__tablename__)}==set(model.__table__.columns.keys())

@@ -4,7 +4,7 @@
 
 ## 可移植模板
 
-[`compose.yaml`](compose.yaml)是应用层模板，供**新目标机器**配置使用，不替换本机正在使用的私有Compose。要求Docker Compose 2.30或以上（本轮使用2.31验证），使用[`env_file.format: raw`](https://docs.docker.com/reference/compose-file/services/#format)，密码中的`$`不会被二次插值。模板没有凭据、机器绝对路径、固定容器名或固定子网。
+仓库根目录的[`compose.unified.yaml`](../../compose.unified.yaml)是应用层模板，网关挂载同目录的[`Caddyfile`](../../Caddyfile)。模板供**新目标机器**配置使用，不替换本机正在使用的私有Compose。要求Docker Compose 2.30或以上（本轮使用2.31验证），使用[`env_file.format: raw`](https://docs.docker.com/reference/compose-file/services/#format)，密码中的`$`不会被二次插值。模板没有凭据、机器绝对路径、固定容器名或固定子网。
 
 | 文件 | 复制后用途 |
 | --- | --- |
@@ -39,7 +39,7 @@ Copy-Item deploy/unified_workspace/erp.env.example tmp/unified-workspace-portabl
 Copy-Item deploy/unified_workspace/mes.env.example tmp/unified-workspace-portable/mes.env
 ```
 
-补齐`DATABASE_URL`、原集合名、供应商配置、API密钥和适配器只读令牌；三个数据库不能合并。不同工作区可使用各自的模型和Milvus地址覆盖共享配置。示例Redis DNS也应按目标依赖修改。`UNIFIED_PRIVATE_DIR`相对`deploy/unified_workspace/`解析，默认指向上述私有目录；也可填新机器上的绝对路径，Windows建议正斜杠。
+补齐`DATABASE_URL`、原集合名、供应商配置、API密钥和适配器只读令牌；三个数据库不能合并。不同工作区可使用各自的模型和Milvus地址覆盖共享配置。示例Redis DNS也应按目标依赖修改。`UNIFIED_PRIVATE_DIR`的相对路径从`compose.unified.yaml`所在目录解析，示例指向仓库内的`tmp/unified-workspace-portable/`；也可填新机器上的绝对路径，Windows建议正斜杠。
 
 服务env文件使用原样值，不给值额外套引号；连接串中的URL特殊字符仍需按URL规则编码。Compose插值文件`compose.env`采用通常的Compose语法。
 
@@ -69,7 +69,7 @@ http://127.0.0.1:8000/mes/
 只检查配置，不连接依赖或启动容器：
 
 ```powershell
-docker compose --env-file tmp/unified-workspace-portable/compose.env -f deploy/unified_workspace/compose.yaml --profile workers config --quiet
+docker compose --env-file tmp/unified-workspace-portable/compose.env -f compose.unified.yaml --profile workers config --quiet
 ```
 
 实际env文件会进入解析结果，使用`--quiet`避免把凭据打印到终端或报告。配置检查不验证数据库、向量、源身份或文件访问权限，不能代替目标机器验收。
@@ -77,8 +77,8 @@ docker compose --env-file tmp/unified-workspace-portable/compose.env -f deploy/u
 默认通过仓库根`Dockerfile`构建全部API/Worker共用镜像，**不依赖本机旧零模型基础镜像**。也可载入已归档镜像并在`UNIFIED_IMAGE`指定其标签或摘要；严格复现时记录应用和Caddy镜像的摘要，使用已归档镜像时跳过构建。
 
 ```powershell
-docker compose --env-file tmp/unified-workspace-portable/compose.env -f deploy/unified_workspace/compose.yaml pull gateway
-docker compose --env-file tmp/unified-workspace-portable/compose.env -f deploy/unified_workspace/compose.yaml build knowledge
+docker compose --env-file tmp/unified-workspace-portable/compose.env -f compose.unified.yaml pull gateway
+docker compose --env-file tmp/unified-workspace-portable/compose.env -f compose.unified.yaml build knowledge
 ```
 
 若已从归档载入Caddy镜像，也跳过`pull gateway`；后续使用`--pull never`启动，不隐式更换已准备的镜像。
@@ -86,19 +86,44 @@ docker compose --env-file tmp/unified-workspace-portable/compose.env -f deploy/u
 恢复目标库并完成备份核对后，按目标库的实际版本显式执行所需迁移；命令只应作用于新目标库，不回灌或降级现有库：
 
 ```powershell
-docker compose --env-file tmp/unified-workspace-portable/compose.env -f deploy/unified_workspace/compose.yaml run --rm --no-deps knowledge python -m alembic upgrade head
-docker compose --env-file tmp/unified-workspace-portable/compose.env -f deploy/unified_workspace/compose.yaml run --rm --no-deps erp python -m alembic upgrade head
-docker compose --env-file tmp/unified-workspace-portable/compose.env -f deploy/unified_workspace/compose.yaml run --rm --no-deps mes python -m alembic upgrade head
-docker compose --env-file tmp/unified-workspace-portable/compose.env -f deploy/unified_workspace/compose.yaml up -d --pull never
+docker compose --env-file tmp/unified-workspace-portable/compose.env -f compose.unified.yaml run --rm --no-deps knowledge python -m alembic upgrade head
+docker compose --env-file tmp/unified-workspace-portable/compose.env -f compose.unified.yaml run --rm --no-deps erp python -m alembic upgrade head
+docker compose --env-file tmp/unified-workspace-portable/compose.env -f compose.unified.yaml run --rm --no-deps mes python -m alembic upgrade head
+docker compose --env-file tmp/unified-workspace-portable/compose.env -f compose.unified.yaml up -d --pull never
 ```
 
 确认三个工作区健康、登录回调、ERP工序/卡、MES批次/步骤和原历史可读后，再按需要启动Worker：
 
 ```powershell
-docker compose --env-file tmp/unified-workspace-portable/compose.env -f deploy/unified_workspace/compose.yaml --profile workers up -d --pull never
+docker compose --env-file tmp/unified-workspace-portable/compose.env -f compose.unified.yaml --profile workers up -d --pull never
 ```
 
 质量Worker使用现有`--allow-model-calls`模式，会处理已排队且有预算授权的任务。迁移时先核对旧队列再启用，不为验证模板新建评测任务。API仍可按用户提问调用模型；模板不自动发问、索引或运行黄金题。
+
+## 可选文档列表缓存
+
+文档列表缓存默认关闭。启用前，先确认目标工作区的 PostgreSQL
+已应用 `4d2f7a9c1b60` 迁移，并准备一个该 API 可以访问的独立 Redis。
+
+只在需要启用的工作区配置。以通用工作区的 `knowledge.env` 为例：
+
+```dotenv
+DOCUMENT_LIST_CACHE_REDIS_URL=redis://document-list-cache:6379/0
+DOCUMENT_LIST_CACHE_NAMESPACE=dev-knowledge
+```
+
+将示例主机名替换为实际 Redis 地址。命名空间按部署和工作区区分。
+修改后按部署流程重新创建对应的 API 容器，使它读取新的环境变量。
+
+Prometheus 抓取该 API 的 `/metrics` 后，可以用下面的查询观察
+最近 30 分钟的命中、未命中、坏数据和 Redis 读取错误：
+
+```promql
+sum by (result) (increase(enterprise_document_list_cache_reads_total[30m]))
+```
+
+要关闭缓存，将对应工作区的 `DOCUMENT_LIST_CACHE_REDIS_URL` 置空，
+再重新创建对应的 API 容器。
 
 ## 本机现有部署
 

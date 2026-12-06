@@ -299,33 +299,20 @@ services:
     restart: unless-stopped
 
   alert-webhook:
+    image: enterprise-alert-webhook-go:local
     build:
-      context: .
+      context: ./services/alert_webhook_go
     container_name: enterprise-knowledge-alert-webhook
     env_file:
       - path: .env.alerting
         required: false
     environment:
+      ALERT_WEBHOOK_LISTEN_ADDR: "0.0.0.0:8090"
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-    command:
-      - python
-      - -m
-      - uvicorn
-      - backend.app.alert_webhook_gateway:app
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8090"
     ports:
       - "127.0.0.1:8090:8090"
     healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"
-        ]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/health"]
       interval: 10s
       timeout: 5s
       start_period: 10s

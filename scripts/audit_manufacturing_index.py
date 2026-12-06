@@ -10,7 +10,7 @@ from backend.app.db.models import KnowledgeDocument,DocumentChunk,DocumentParent
 from backend.app.knowledge.rag import CHUNKING_VERSION
 from backend.app.documents.chunk_quality import CLEANING_VERSION
 from backend.app.documents.publication import is_published
-from backend.app.knowledge.milvus_store import MilvusVectorStore
+from backend.app.knowledge.retrieval.milvus_store import MilvusVectorStore
 from scripts.validate_manufacturing_public import parser_fingerprint
 tid=UUID(sys.argv[1]);expected=set(json.loads(sys.argv[2]))if len(sys.argv)>2 else None
 settings=Settings();db=create_database_engine(settings.database_url);store=MilvusVectorStore(settings)

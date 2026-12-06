@@ -3,11 +3,11 @@ from pathlib import Path
 import pytest
 from langchain_core.documents import Document
 
-from backend.app.knowledge.context_builder import ContextBuilder
-from backend.app.knowledge.evidence_quality import evidence_role, prefer_content
-from backend.app.knowledge.evidence_selection import select_evidence
-from backend.app.knowledge.rerank_retriever import RerankRetriever
-from backend.app.knowledge.reranker import BaseReranker, RerankError, RerankResult
+from backend.app.knowledge.context.builder import ContextBuilder
+from backend.app.knowledge.retrieval.evidence_quality import evidence_role, prefer_content
+from backend.app.knowledge.retrieval.evidence_selection import select_evidence
+from backend.app.knowledge.retrieval.rerank_retriever import RerankRetriever
+from backend.app.knowledge.retrieval.reranker import BaseReranker, RerankError, RerankResult
 from langchain_core.retrievers import BaseRetriever
 
 

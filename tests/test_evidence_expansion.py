@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from langchain_core.documents import Document
 
-from backend.app.knowledge.evidence_expansion import expand_incident_candidates
+from backend.app.knowledge.retrieval.evidence_expansion import expand_incident_candidates
 from backend.app.security.retrieval_scope import RetrievalScope
 
 

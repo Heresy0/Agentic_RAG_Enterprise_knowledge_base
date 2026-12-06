@@ -30,6 +30,7 @@ def read_milvus_token_file(filename: str) -> str:
     return token
 
 
+# API 和后台 Worker 共用这组运行参数。实例化时读取环境变量并校验必填项、开关及预算边界。
 class Settings:
     def __init__(self, *, milvus_access="read"):
         source_file = os.getenv("MANUFACTURING_SOURCES_FILE", "").strip()
@@ -167,6 +168,21 @@ class Settings:
                 "2",
             )
         )
+
+        self.document_list_cache_redis_url = os.getenv(
+            "DOCUMENT_LIST_CACHE_REDIS_URL", ""
+        ).strip()
+        self.document_list_cache_namespace = os.getenv(
+            "DOCUMENT_LIST_CACHE_NAMESPACE", ""
+        ).strip()
+
+        if self.document_list_cache_redis_url and not re.fullmatch(
+            r"[A-Za-z0-9_.-]{1,80}", self.document_list_cache_namespace
+        ):
+            raise RuntimeError(
+                "启用文档列表缓存时，请配置有效的 DOCUMENT_LIST_CACHE_NAMESPACE"
+            )
+
         self.redis_socket_timeout_seconds = float(
             os.getenv(
                 "REDIS_SOCKET_TIMEOUT_SECONDS",

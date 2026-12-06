@@ -9,7 +9,7 @@ from test_document_upload_api import api_context
 from manufacturing_m2_helpers import context, reviewed_update, scopes, seed_catalog, add_source
 from backend.app.db.models import KnowledgeDocument
 from backend.app.evaluation.trace import capture_trace
-from backend.app.knowledge.chunk_repository import ChunkRepository
+from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
 from backend.app.manufacturing.applicability import ApplicabilityResolver
 from backend.app.manufacturing.metadata import ManufacturingMetadata
 from backend.app.security.business_scope import BusinessAuthorizationDenied

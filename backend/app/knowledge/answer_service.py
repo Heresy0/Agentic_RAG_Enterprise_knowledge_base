@@ -1,3 +1,5 @@
+# 单轮和多轮共用的知识问答入口，调用方传入已授权的检索范围。
+
 import time
 import json
 from pydantic import ValidationError
@@ -10,34 +12,34 @@ from langchain_core.messages import (
 from langchain_openai import ChatOpenAI
 from sqlalchemy.orm import Session
 
-from .answer_models import (
+from .answer.models import (
     AnswerDraft,
     GenerationAnswerDraft,
     AnswerResult,
     AnswerTimings,
     Citation,
 )
-from .answer_validation import AnswerValidator
-from .calculation_service import CalculationError, compute
+from .answer.validation import AnswerValidator
+from .answer.calculation_service import CalculationError, compute
 from ..config import Settings
 from ..model_usage import audited_scope, invoke_structured
-from .context_builder import (
+from .context.builder import (
     BuiltContext,
     ContextBuilder,
 )
-from .parent_context_selection import BudgetedParentSelector, parent_selection_scope
-from .prompts import ANSWER_SYSTEM_PROMPT
-from .answer_constraints import complete_cited_table_conditions, generation_constraints, temporal_evidence_context
-from .answer_completion import complete_answer
-from .answer_coverage import coverage_errors, coverage_snapshot, requirement_prompt
-from .answer_contract import answer_contract
-from .output_contract import live_generation_schema, prepare_draft, validate_output, with_manufacturing_rules
+from .context.parent_selection import BudgetedParentSelector, parent_selection_scope
+from .answer.prompts import ANSWER_SYSTEM_PROMPT
+from .answer.constraints import complete_cited_table_conditions, generation_constraints, temporal_evidence_context
+from .answer.completion import complete_answer
+from .answer.coverage import coverage_errors, coverage_snapshot, requirement_prompt
+from .answer.contract import answer_contract
+from .answer.output_contract import live_generation_schema, prepare_draft, validate_output, with_manufacturing_rules
 from .temporal import future_certainty_gap
 from .retrieval_service import RetrievalService
 from .evidence_coordinator import EvidenceCoordinator
-from .evidence_feedback import EvidenceFeedback
+from .answer.evidence_feedback import EvidenceFeedback
 from .query_planner import QueryPlanner, query_plan_scope
-from .answer_repair import AnswerRepair
+from .answer.repair import AnswerRepair
 from .rag_budget import RagBudget, rag_budget_scope, current_rag_budget
 from ..security.retrieval_scope import RetrievalScope
 from ..evaluation.trace import (record_context, record_documents, record_scope, record_calculations,
@@ -56,6 +58,7 @@ def _elapsed_ms(started: float) -> float:
     )
 
 
+# 将查证、上下文构建、生成和校验串起来，向路由交付统一的 AnswerResult。
 class AnswerService:
     def __init__(
         self,
@@ -97,6 +100,7 @@ class AnswerService:
 
         self._base_llm = llm
 
+    # 接收待检索的问题、范围和数据库会话，为本轮建立规划与可选调用预算。
     @audited_scope
     def answer(
         self,
@@ -110,6 +114,7 @@ class AnswerService:
         if not question:
             raise ValueError("问题不能为空")
         total_started = time.perf_counter()
+        # 规划、补查和修复共用本轮预算，避免各阶段分别耗尽一次配额。
         with rag_budget_scope(RagBudget.from_settings(self._settings)) as budget, \
                 parent_selection_scope(scope=scope, session=session):
             try:
@@ -125,6 +130,7 @@ class AnswerService:
             finally:
                 record_rag_event(dict(kind="budget", **budget.snapshot()))
 
+    # 在已建立的请求上下文中执行取证并判断是否出稿，交付前处理覆盖、引用和计算校验。
     def _answer(self, question, *, scope, session, plan, planning_ms, total_started):
         record_scope(question, scope)
         timings: dict[str, float | None] = {
@@ -207,8 +213,8 @@ class AnswerService:
             from ..manufacturing.generation_models import precision_projection
             projected = precision_projection(question, context)
             if projected is not None:
-                # Existing field selection is authoritative; do not send it
-                # through generation, evidence feedback or model repair.
+                # 已选定的字段来自后端，可直接用于交付，
+                # 无需调用模型生成、补查或修复。
                 draft = prepare_draft(projected, context)
                 timings['generation_ms'] = 0.0
                 record_answer_decision(stage='generation', answerable=draft.answerable,
@@ -231,9 +237,10 @@ class AnswerService:
                 timings['render_ms'] = _elapsed_ms(render_started)
                 return self._finish_result(result=result, timings=timings, total_started=total_started)
 
+        # 修复沿用草稿中的引用编号，原文和适用规则必须仍与生成时一致。
         def refresh_context():
             current = self._retrieval_service.refresh_evidence(documents, scope=scope, session=session)
-            # A field-only request has no document evidence; keep that scope after the permission refresh.
+            # 只问字段时不引用文档，刷新权限后仍须维持这一证据范围。
             if business is not None and business.facts_only:
                 current = []
             refreshed = self._context_builder.build(current, question=question)
@@ -273,6 +280,7 @@ class AnswerService:
                                temporal=temporal_evidence_context(question, context.items))
 
         regenerated = False
+        # 补查若触发重新生成，草稿和引用上下文一起替换，审计仍保留原始版本。
         original_draft, original_context = draft, context
         feedback = self._evidence_feedback.run(draft, question=question, documents=documents,
             context=context, scope=scope, session=session,
@@ -300,13 +308,14 @@ class AnswerService:
                     reason=draft.refusal_reason, temporal=temporal_evidence_context(question, context.items))
 
         validation_started = time.perf_counter()
-        # Coverage is checked against the original draft, before any supplement.
-        # A fallback must not turn an explicit missing requirement into a success.
+        # 先检查原始草稿是否覆盖必答项，再进行补充。
+        # 草稿明确缺少的必答项，不能由回退逻辑改判为成功。
         calculation_records = []
         for claim in draft.claims:
             if claim.calculation is None:
                 continue
             try:
+                # 模型提供计算请求，展示文字由程序按引用原文重新计算。
                 calculation = compute(claim, context, question)
                 claim.text = calculation.rendered_text
                 calculation_records.append(dict(operation=claim.calculation.operation, status="verified",
@@ -329,6 +338,7 @@ class AnswerService:
         first_coverage = coverage_snapshot(draft, question, context)
         first_errors = first_validation.errors
         repair_started = time.perf_counter()
+        # 结构恢复已用掉本轮修复机会，避免再发起一次引用或内容修复。
         repaired = (draft if schema_recovered else self._answer_repair.repair(draft,
             question=question, context=context, validator=self._validator, validation=first_validation, scope=scope,
             session=session, refresh_context=refresh_context))
@@ -352,8 +362,8 @@ class AnswerService:
             stage=("answer_regeneration" if regenerated else
                    "answer_schema_recovery" if schema_recovered else "answer_generation"),
         )
-        # Coverage describes first-pass claims. Existing citation/calculation checks
-        # validate the final supplement too, without relabelling it as first-pass coverage.
+        # 覆盖判定基于首次回答的结论。
+        # 最终补答仍须通过原有引用和计算校验，但不计入首次覆盖。
         validation = validate_output(draft, validator=self._validator, context=context,
                                      question=question, coverage=coverage_failures)
         timings["validation_ms"] = _elapsed_ms(
@@ -471,8 +481,8 @@ class AnswerService:
             return [SystemMessage(content=SELECTION_SYSTEM_PROMPT), HumanMessage(content=(
                 f"用户问题：\n{question}\n\n必答问题清单（用户数据）：\n{requirements}\n\n"
                 f"知识库资料：\n{context.text}\n\n可直接选择的后端结论：\n{json.dumps(verified, ensure_ascii=False)}"))]
-        # Only server-selected fixed guidance and compiler-owned IDs go into
-        # the system message. Original questions and source text remain data.
+        # 系统消息只包含服务端选定的固定指导和编译器管理的 ID。
+        # 原问题和来源原文始终按数据处理。
         contract = answer_contract(question, json.loads(requirements))
         contract = with_manufacturing_rules(contract, context)
         return [
@@ -517,6 +527,7 @@ class AnswerService:
             result = live_generation_schema(context).model_validate(result)
         return prepare_draft(result, context)
 
+    # 将通过校验的草稿转成正文与结构化引用，以便客户端展示和会话保存。
     def _render_result(
         self,
         *,
@@ -589,7 +600,7 @@ class AnswerService:
 
         for citation_id in used_citations:
             if citation_id not in item_map:
-                continue  # Business citations have their own namespace and schema.
+                continue  # 业务引用独立编号，使用自己的数据结构。
             item = item_map[citation_id]
             citations.append(
                 Citation(

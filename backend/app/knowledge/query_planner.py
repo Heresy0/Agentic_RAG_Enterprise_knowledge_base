@@ -92,7 +92,7 @@ def rule_plan(question):
     multiple = len(parts) > 1 or (re.search(r"为何|为什么|原因|根因", question)
                                  and re.search(r"最后|何时|什么时候|多久", question))
     if comparison or periods or multiple:
-        # Exact syntactic spans only; semantic splitting is delegated if enabled.
+        # 这里只取语法边界明确的原文片段，启用语义拆分后交由模型处理。
         subs = ([SubQuestion(question=part, source_quote=part) for part in parts]
                 if len(parts) <= 3 and all(2 <= len(part) <= 600 for part in parts) else [])
         return QueryPlan(intent="comparison" if comparison else "multi_part", strategy="agentic",
@@ -106,10 +106,12 @@ def rule_plan(question):
     return QueryPlan(intent="fact", strategy="standard", reason="direct_lookup")
 
 
+# 将问题识别为查询意图与检索策略，供取证流程决定是否需要多步查证。
 class QueryPlanner:
     def __init__(self, settings: Settings, *, model_factory=ChatOpenAI, guard_factory=EvidenceAccess):
         self.settings, self.model_factory, self.guard_factory = settings, model_factory, guard_factory
 
+    # 规划关闭时返回 None，以本地规则给出默认计划，复杂问题允许在预算内调用模型细化。
     def plan(self, question, *, scope, session):
         if self.settings.rag_planner_mode == "off":
             return None
@@ -117,7 +119,7 @@ class QueryPlanner:
         source = "rules"
         guard = self.guard_factory(session, scope)
         budget = current_rag_budget()
-        # Simple questions cost no planning call; absent trusted actor also skips it.
+        # 问题简单或缺少受信任的调用方身份时，跳过模型规划。
         if fallback.strategy == "agentic" and guard.available and budget is not None:
             try:
                 guard.require()

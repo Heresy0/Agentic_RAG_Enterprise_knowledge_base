@@ -14,6 +14,7 @@ def get_database_session(
 
     session = session_factory()
 
+    # 调用方决定何时提交，依赖层负责异常回滚和归还连接。
     try:
         yield session
 

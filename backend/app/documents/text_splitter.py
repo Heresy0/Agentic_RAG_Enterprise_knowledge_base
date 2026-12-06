@@ -191,7 +191,7 @@ def collect_markdown_units(text: str) -> list[ContentUnit]:
 
 
 def _read_text(path: Path, *, trace: dict | None = None) -> str:
-    # Decode before normalization so BOM/newline changes can be audited.
+    # 先解码再规范化，以便追踪 BOM 和换行符变化。
     text, audit = clean_text(path.read_bytes().decode('utf-8'), profile='text_file',
                              scope={"format":path.suffix.lower().lstrip('.'), "file":True})
     if trace is not None:

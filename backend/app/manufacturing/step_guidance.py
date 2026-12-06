@@ -52,6 +52,7 @@ def key_predicates(record):
 
 
 def latest_rows(session,scope,record):
+    # 每个授权知识库仅取最新修订，撤回或新建草稿后，旧审核版本退出候选。
     grouped=select(Revision.knowledge_base_id.label('kb'),func.max(Revision.revision).label('rev')).where(
         *key_predicates(record),scope.knowledge_base_filter(Revision.knowledge_base_id)).group_by(Revision.knowledge_base_id).subquery()
     return list(session.scalars(select(Revision).join(grouped,(Revision.knowledge_base_id==grouped.c.kb)&(Revision.revision==grouped.c.rev)).where(
@@ -86,6 +87,7 @@ class StepMappingGuard:
             raise ManufacturingScopeChanged('步骤指导书映射已变化，请重新查询。')
 
 
+# OpenMES 的步骤选版入口。根据当前工单、批次和步骤查询审核映射，输出指定版本的指导书及适用的配套资料。
 def resolve_step_guidance(context,scope,session,*,include_other_revisions=False):
     from .applicability import ApplicabilityDecision
     record=context.record
@@ -105,6 +107,7 @@ def resolve_step_guidance(context,scope,session,*,include_other_revisions=False)
     if not active:return finish('needs_context','missing_reviewed_step_assignment',gaps=('step_guidance_mapping',))
     mapping=active[0]
     try:
+        # 映射审核绑定精确的来源快照和文档修订。任一侧变化都需要重新审核。
         data=GuidanceData.model_validate(mapping.payload_json['data'])
         if data.source_record!=record or canonical_digest(mapping.payload_json)!=mapping.payload_sha256:
             raise ManufacturingScopeChanged('映射来源已变化。')
@@ -113,6 +116,7 @@ def resolve_step_guidance(context,scope,session,*,include_other_revisions=False)
         if target_data(session,doc,record,data.operation_code)!=data:raise ManufacturingScopeChanged('映射指导书已变化。')
     except (ValueError,ManufacturingScopeChanged):
         return finish('needs_context','step_assignment_stale',gaps=('step_guidance_mapping',))
+    # 以审核映射中的工艺编码筛选配套资料，保留原始步骤记录用于映射复验。
     projected=SimpleNamespace(**(record.model_dump() | dict(operation_code=data.operation_code)))
     rows=catalog_rows(session,scope,record=projected)
     from .applicability import CatalogEntry
@@ -133,7 +137,7 @@ def resolve_step_guidance(context,scope,session,*,include_other_revisions=False)
     notices=[x for x in current if x.metadata.document_role=='change_notice' and x.metadata.notice_state=='active']
     if set(record.change_notice_refs)-{x.metadata.document_code for x in notices}:
         return finish('needs_context','referenced_notice_unavailable',gaps=('change_notice_refs',))
-    # An explicit source work-order exception cannot be silently overridden by a platform mapping.
+    # 来源明确记录的工单例外与平台映射冲突时，停止选版并返回冲突。
     if any(r.kind=='work_order_override' and record.work_order_id in r.work_order_ids and r.target_document_code==data.document_code
            and r.target_business_revision!=data.business_revision and r.effective_from<=context.last_verified_at.astimezone(ZoneInfo(x.metadata.business_timezone)).date()
            for x in notices for r in x.metadata.rules):return finish('conflict','step_assignment_notice_conflict')

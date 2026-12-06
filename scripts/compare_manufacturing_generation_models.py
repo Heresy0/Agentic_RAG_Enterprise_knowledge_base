@@ -26,7 +26,7 @@ def freeze(directory):
     import httpx
     from langchain_openai import ChatOpenAI
     from backend.app.knowledge.answer_service import AnswerService
-    from backend.app.knowledge.output_contract import live_generation_schema
+    from backend.app.knowledge.answer.output_contract import live_generation_schema
     from backend.app.manufacturing.answer_context import manufacturing_answer_context
     records, citations = load_source(SOURCE)
     gold = {c['id']: c for c in map(json.loads, (ROOT/'evals/manufacturing_gold_100_v4/cases.jsonl').read_text(encoding='utf-8').splitlines())}
@@ -140,9 +140,9 @@ def run(directory, credentials):
 
 def finish(directory):
     from backend.app.manufacturing.answer_context import manufacturing_answer_context
-    from backend.app.knowledge.output_contract import live_generation_schema, validate_output
+    from backend.app.knowledge.answer.output_contract import live_generation_schema, validate_output
     from backend.app.knowledge.answer_service import AnswerService
-    from backend.app.knowledge.answer_validation import AnswerValidator
+    from backend.app.knowledge.answer.validation import AnswerValidator
     plan=read(directory/'plan.json')
     records,citations=load_source(ROOT/plan['source_directory'])
     cases={c['id']:c for c in map(json.loads,(ROOT/'evals/manufacturing_gold_100_v4/cases.jsonl').read_text(encoding='utf-8').splitlines())}

@@ -14,7 +14,7 @@ def app():
             raise ValueError("oversized fixture")
         fixtures = WorkOrderFixtures.model_validate_json(path.read_bytes())
     except (KeyError, OSError, ValueError):
-        # A mistaken fixture path must not print another local file's contents.
+        # 夹具路径配置错误时，只报告配置错误，避免输出其他本地文件的内容。
         raise MESConfigurationError("MES工单夹具配置无效，无法启动。") from None
     sources = load_source_configs(Path(os.environ["MANUFACTURING_SOURCES_FILE"]))
     config = sources.get(fixtures.tenant_id)

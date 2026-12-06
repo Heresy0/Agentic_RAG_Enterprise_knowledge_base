@@ -173,7 +173,7 @@ def _count(
 
 def test_policy_persistence_legacy_read_and_scope_guards(session, scope_data, tmp_path):
     from copy import deepcopy
-    from backend.app.knowledge.chunk_repository import ChunkRepository
+    from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
     path = tmp_path / "Webhook规范.txt"
     path.write_text("文档编号: RULE-B\n版本: 1.4\n生效日期: 2026年7月1日\n规则正文。", encoding="utf-8")
     service = DocumentIndexingService(session=session, settings=_settings(), embeddings=FakeEmbeddings())

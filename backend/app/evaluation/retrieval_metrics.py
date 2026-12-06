@@ -11,7 +11,7 @@ def evidence_metrics(evidence, rows, *, alternative_sets=()):
     if result.get("scored"):
         result["at_k"] = {}
         for k in CUTOFFS:
-            # Choose an accepted evidence set within this cutoff, not over the full list.
+            # 只在当前截断范围内选择满足要求的证据集合。
             bounded = legacy_evidence_metrics(evidence, rows[:k], alternative_sets=alternative_sets)
             result["at_k"][str(k)] = {name: bounded[name] for name in
                 ("hit", "reciprocal_rank", "evidence_recall", "all_evidence_present")}

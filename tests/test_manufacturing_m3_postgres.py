@@ -9,8 +9,10 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, delete, inspect, select, text
@@ -69,8 +71,9 @@ def pg_harness(monkeypatch):
 
 def test_postgres_head_has_nullable_invalidation_and_old_business_bindings_stay_readable(pg_harness):
     h = pg_harness
+    expected_head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
     with h.engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "e9b2d4f60713"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == expected_head
         column = next(row for row in inspect(connection).get_columns("conversation_business_bindings") if row["name"] == "invalidated_at")
         assert column["nullable"]
     with TestClient(h.c.app) as client:

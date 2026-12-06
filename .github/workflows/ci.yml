@@ -130,3 +130,35 @@ jobs:
 
       - name: Build Docker image
         run: docker build --tag enterprise-knowledge-api:${{ github.sha }} .
+
+  alert-webhook-go:
+    name: Test and build Go alert webhook
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/alert_webhook_go
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: services/alert_webhook_go/go.mod
+          cache-dependency-path: services/alert_webhook_go/go.sum
+
+      - name: Run Go tests
+        run: go test -race ./...
+
+      - name: Build alert webhook Docker image
+        run: docker build --tag enterprise-alert-webhook-go:${{ github.sha }} .
+
+      - name: Run ERPNext adapter Go tests
+        working-directory: services/erpnext_adapter_go
+        run: go test -race ./...
+
+      - name: Build ERPNext adapter Docker image
+        working-directory: services/erpnext_adapter_go
+        run: docker build --tag enterprise-erpnext-adapter-go:${{ github.sha }} .

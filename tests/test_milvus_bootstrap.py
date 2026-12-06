@@ -5,7 +5,7 @@ import pytest
 
 from scripts.bootstrap_milvus import configure_services, authenticate_admin, publish_service_token, READ_PRIVILEGES, WRITE_PRIVILEGES
 from scripts.initialize_milvus_secrets import initialize
-from backend.app.knowledge.milvus_store import VectorStoreUnavailable
+from backend.app.knowledge.retrieval.milvus_store import VectorStoreUnavailable
 
 
 def test_secret_generation_preserves_existing_credentials(tmp_path):

@@ -126,7 +126,7 @@ def test_observed_knowledge_base_revocation_also_invalidates_bound_context(harne
 
 
 def test_privacy_invalidation_survives_a_memory_checkpoint_cas_failure(harness, monkeypatch):
-    from backend.app.knowledge.conversations import ConversationStore, ConversationBusy
+    from backend.app.knowledge.conversation.store import ConversationStore, ConversationBusy
     import pytest
     h = harness
     with TestClient(h.c.app) as client:

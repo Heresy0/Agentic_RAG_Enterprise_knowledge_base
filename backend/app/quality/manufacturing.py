@@ -93,6 +93,7 @@ def current_binding(store, run, *, previous=None, verify_record=False):
             business_scope=business_scope, session=store.session,
             include_other_revisions=comparison_question(run.retrieval_question))
         original = run.snapshot_json["manufacturing"]
+        # 审核绑定回答发生时的适用版本，重新求值用来发现规则或文档范围变化。
         applicability = dict(catalog_sha256=decision.scope.manufacturing.catalog_sha256,
             applicability=public_applicability(decision), rule_sources=original["rule_sources"])
         if (applicability["catalog_sha256"] != original["catalog_sha256"] or
@@ -106,11 +107,12 @@ def current_binding(store, run, *, previous=None, verify_record=False):
             raise ValueError()
         return result
     except (ValueError, MESError, BusinessAuthorizationDenied, ManufacturingScopeChanged):
-        # Neither source URLs/credentials nor upstream response text may enter a review error.
+        # 审核错误不返回来源 URL、凭据或上游响应正文。
         raise ReviewConflict("活跃工单夹具、来源或适用性已变化或不可验证，请重新采集并审核。") from None
 
 
 def approval_evidence(run, payload, documents, business):
+    # 字段问答也要绑定选中的业务实体，作业指导还需相应的文档证据。
     record=run.snapshot_json['manufacturing']['business_context']['record']
     if payload.expected_answerable and record['schema_version']=='openmes-work-order-v1':
         required={'work_order_id'} | ({'batch_id'} if record.get('batch') else set()) | ({'step_id'} if record.get('step') else set())

@@ -20,6 +20,7 @@ PIPELINE_STAGES = frozenset({"vector", "keyword", "fusion", "rerank_model", "rer
 QA_SNAPSHOTS = Counter("enterprise_qa_snapshots", "QA snapshot persistence outcomes", ["outcome"])
 
 
+# 在问答执行期间收集获准记录的检索、引用和生成信息，供结束时序列化为审核快照。
 @dataclass
 class SnapshotCapture:
     scope: object
@@ -40,8 +41,8 @@ class SnapshotCapture:
     def observe_diagnostic(self, stage, payload):
         if stage not in DIAGNOSTIC_STAGES:
             return
-        # Only structured, visible answer data and compiler events are accepted.
-        # A diagnostic limit must not discard the usable evidence snapshot.
+        # 只接收结构化且当前可见的回答数据和编译事件。
+        # 诊断记录达到上限时，仍需保留可用的证据快照。
         serialized = json.dumps(payload, ensure_ascii=False, default=str)
         size = len(serialized.encode('utf-8'))
         if self.diagnostic_events >= MAX_DIAGNOSTIC_EVENTS or self.diagnostic_bytes + size > MAX_DIAGNOSTIC_BYTES:
@@ -60,6 +61,7 @@ class SnapshotCapture:
             return
         rows = []
         limited = len(documents) > 40
+        # 检索中间结果只保存定位信息和指纹，最终纳入回答的原文由 observe_context 留存。
         for rank, doc in enumerate(documents[:40], 1):
             meta = doc.metadata
             if not self.scope.contains(meta.get("tenant_id"), meta.get("knowledge_base_id")):
@@ -109,10 +111,11 @@ class SnapshotCapture:
                 section_path=item.section_path, chunk_id=item.chunk_id, parent_id=item.parent_id,
                 content=content, content_sha256=sha256(content.encode()).hexdigest(),
                 **self.documents.get((str(item.knowledge_base_id), str(item.document_id)), {})))
-        # If a scope violation occurred, do not persist the raw rendering either.
+        # 发现越权数据时，原始渲染文本也禁止持久化。
         self.context = dict(items=items, rendered_text=context.text if not self.incomplete else None,
                             incomplete_reason=context.incomplete_reason)
 
+    # 输出快照状态和可序列化内容，供 save_run 写入本轮问答记录。
     def freeze(self):
         status = "incomplete" if self.incomplete else "captured" if self.context is not None else "not_observed"
         return status, dict(schema_version=2, context=self.context, history=self.history,

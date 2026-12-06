@@ -342,6 +342,12 @@ Agent 可决定补查或读取相邻原文。生成后的覆盖记录与引用�
 │   ├── manufacturing/        # 工单上下文、适用性、步骤映射及会话绑定
 │   ├── integrations/        # ERP/MES只读客户端与来源契约
 │   ├── knowledge/           # 共享检索、上下文、问答和受限修复
+│   │   ├── answer_service.py     # 问答编排入口
+│   │   ├── retrieval_service.py  # 检索编排入口
+│   │   ├── retrieval/          # 向量、BM25、融合、重排与证据筛选
+│   │   ├── context/            # 分块配额、父块章节与上下文构建
+│   │   ├── answer/             # 草稿、提示、校验、修复与生成后补查
+│   │   └── conversation/       # 会话状态、追问改写与记忆
 │   └── quality/             # 反馈审核、样本冻结及预算Worker
 ├── services/                # 模拟MES、ERPNext及OpenMES独立适配服务
 ├── deploy/                  # ERPNext/OpenMES独立部署及适配器配置
@@ -496,8 +502,9 @@ Prometheus 把触发的告警发送给 Alertmanager。Alertmanager 负责分组�
 等待 5 秒后发送，每 30 分钟重复一次；普通告警等待 10 秒后发送，默认
 每 4 小时重复一次。同名 `critical` 告警会抑制对应的 `warning` 告警。
 
-Webhook 网关默认进入本地接收模式，只输出结构化事件和低基数指标，
-不保存告警正文。需要转发到接受 Alertmanager JSON 的企业告警平台时，
+根 Compose 的 `alert-webhook` 服务使用 [Go 告警网关](services/alert_webhook_go/)，
+默认在本地接收告警。容器日志记录接收、转发成功或转发失败的事件摘要，网关
+导出低基数指标且不保存告警正文。需要转发到接受 Alertmanager JSON 的企业告警平台时，
 先创建只供网关读取的独立环境文件：
 
 ```powershell
@@ -515,6 +522,18 @@ ALERT_WEBHOOK_TIMEOUT_SECONDS=10
 `ALERT_WEBHOOK_AUTHORIZATION` 是可选项。不要把真实 URL、令牌或密码提交
 到 Git；它们只应保存在本地 `.env.alerting` 或部署平台的密钥管理服务中。外部
 端点返回非 2xx 或连接失败时，网关返回 502，让 Alertmanager 自动重试。
+`ALERT_WEBHOOK_TIMEOUT_SECONDS` 限制单次外发 HTTP 请求的总耗时，
+支持小数秒；上游请求取消时，网关也会取消这次转发。
+
+确认现有网关属于根 `compose.yaml` 的监控项目后，单独构建和更新 `alert-webhook`。
+本机统一 8000 工作台继续使用其私有 Compose。
+
+```powershell
+$monitoringProject = docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' enterprise-knowledge-alert-webhook
+docker compose -p $monitoringProject -f compose.yaml build alert-webhook
+docker compose -p $monitoringProject -f compose.yaml up -d --no-deps --no-build --pull never --wait alert-webhook
+Invoke-RestMethod http://127.0.0.1:8090/health
+```
 
 Grafana 启动时会自动配置 Prometheus、Loki 两个数据源，以及
 `Enterprise Knowledge RAG`、`Enterprise Knowledge Logs & Audit` 两个看板。

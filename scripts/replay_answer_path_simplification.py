@@ -13,10 +13,10 @@ sys.path.insert(0, str(ROOT))
 from scripts.diagnose_manufacturing_answer_focus_regressions import (
     frozen_context, manufacturing_answer_context,
 )
-from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft
+from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.output_contract import (
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.answer.output_contract import (
     live_generation_schema, prepare_draft, validate_output,
 )
 from backend.app.manufacturing.answer_context import attach_business_context
@@ -109,7 +109,7 @@ def projection_equivalence():
     """Exercise both implementations on frozen business contexts, without changing records."""
     from backend.app.manufacturing import generation_models
     from backend.app.manufacturing.answer_context import facts_only_question, comparison_question
-    from backend.app.knowledge.context_builder import ContextBuilder
+    from backend.app.knowledge.context.builder import ContextBuilder
     from scripts.manufacturing_legacy_drafts import prepare_legacy_draft
     source = subprocess.check_output(['git', 'show', 'faf72ad:backend/app/manufacturing/generation_models.py'],
                                      cwd=ROOT).decode('utf-8')
@@ -117,6 +117,10 @@ def projection_equivalence():
     tree = ast.parse(source)
     functions = ast.Module(body=[n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names],
                            type_ignores=[])
+    # The historical projections use the current coverage helper at its old import path.
+    for node in ast.walk(functions):
+        if isinstance(node, ast.ImportFrom) and node.level == 2 and node.module == 'knowledge.answer_coverage':
+            node.module = 'knowledge.answer.coverage'
     namespace = dict(generation_models.__dict__)
     exec(compile(functions, '<frozen-projections-faf72ad>', 'exec'), namespace)
     questions = ('工单实际开工时间是什么？', '工序实际开工时间是什么？', '作业卡实际开工时间是什么？',

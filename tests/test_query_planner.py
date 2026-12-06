@@ -7,7 +7,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from backend.app.evaluation.trace import capture_trace
-from backend.app.knowledge.answer_coverage import question_requirements
+from backend.app.knowledge.answer.coverage import question_requirements
 from backend.app.knowledge.query_planner import QueryPlan, QueryPlanner, SubQuestion, current_query_plan, query_plan_scope, rule_plan
 from backend.app.knowledge.rag_budget import RagBudget, rag_budget_scope
 from backend.app.model_usage import usage_context
@@ -148,7 +148,7 @@ def test_dependent_plan_cannot_bypass_agent_route():
 
 def test_split_pipeline_keeps_original_search_and_adds_coverage_requirements(monkeypatch):
     from test_answer_service import build_service, answer
-    from backend.app.knowledge.answer_models import AnswerDraft, AnswerClaim
+    from backend.app.knowledge.answer.models import AnswerDraft, AnswerClaim
     service, retrieval, generation, *_ = build_service(monkeypatch,
         model_result=AnswerDraft(answerable=True, claims=[AnswerClaim(text="依照服务标准办理", citations=["资料1"])]))
     service._settings.rag_planner_mode = "auto"
@@ -162,7 +162,7 @@ def test_split_pipeline_keeps_original_search_and_adds_coverage_requirements(mon
 
 def test_original_coverage_can_omit_auxiliary_plan_without_refusal(monkeypatch):
     from test_answer_service import build_service, answer
-    from backend.app.knowledge.answer_models import GenerationAnswerDraft
+    from backend.app.knowledge.answer.models import GenerationAnswerDraft
     coverage = [dict(requirement_id=identifier, aspect="标准", status="answered", claim_indices=[1], missing_information=None)
                 for identifier in ("Q1", "Q2")]
     service, retrieval, generation, *_ = build_service(monkeypatch, model_result=GenerationAnswerDraft.model_validate(

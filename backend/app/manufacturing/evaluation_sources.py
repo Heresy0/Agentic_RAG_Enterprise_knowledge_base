@@ -89,7 +89,7 @@ class EvaluationSources:
         if expected is not None and binding != expected:
             raise MESError()
         if binding.get('source_kind') == 'live' and context is None:
-            raise MESError()  # A live source always requires an exact record, not just its descriptor.
+            raise MESError()  # 真实来源必须提供可精确核对的业务记录，仅有来源描述不足以通过检查。
         access = BusinessAuthorizationService(session)
         scope = access.require_scope(principal=principal, source_system_id=config.source_system_id, permission="review")
         if context is not None and not scope.contains_record(context.record):
@@ -108,8 +108,8 @@ class EvaluationSources:
         return binding
 
     def check(self, session, principal, *, expected=None, context=None):
-        # Review endpoints and the quality Worker are synchronous, and each call
-        # owns its client/event loop. No shared AsyncClient crosses loop boundaries.
+        # 审核接口与质量 Worker 都同步执行，每次调用使用独立的客户端和事件循环。
+        # AsyncClient 只在创建它的事件循环内使用。
         def run(): return asyncio.run(self.inspect(session, principal, expected=expected, context=context))
         try: asyncio.get_running_loop()
         except RuntimeError: return run()

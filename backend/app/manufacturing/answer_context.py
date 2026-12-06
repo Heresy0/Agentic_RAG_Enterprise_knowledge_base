@@ -54,6 +54,7 @@ class BusinessItem:
     source_record_id: str | None = None
 
 
+# 本轮问答所需的工单事实与选版结论。items 把上游字段展开成可引用的业务条目，供共享问答服务组装上下文。
 @dataclass(frozen=True, slots=True)
 class ManufacturingAnswerContext:
     context: WorkOrderContext
@@ -82,6 +83,7 @@ class ManufacturingAnswerContext:
             source_id = execution.operation_id if entity == 'Work Order Operation' else record.source_record_id
             result.append(BusinessItem(f"业务{index}", name, value, f"工单{record.work_order_id}的{label}为{rendered}",
                 source_entity=entity if execution is not None or batch_source else None, source_record_id=source_id if execution is not None or batch_source else None))
+        # 批次、步骤、工序和作业卡字段各自绑定来源实体，即使字段名相同也独立引用。
         if batch_source:
             fields = [('work_order_number', record, 'work_order_number', '原始工单编号', 'Work Order', record.source_record_id)]
             for prefix, row, entity, identity, specs in (
@@ -198,12 +200,12 @@ def requested_execution_fields(question):
     entities = ('工单', '工序', '作业卡')
     def entity_only(part):
         return re.fullmatch(r'(?:当前|所选|选中的|该|这张)?(工单|工序|作业卡)', part)
-    # A list of entities followed by a common attribute shares that attribute.
+    # 实体列表末尾出现共同属性时，该属性适用于列表中的每个实体。
     shared = len(parts) > 1 and all(entity_only(part) for part in parts[:-1])
     fields, scope = [], None
     for index, part in enumerate(parts):
         found = [entity for entity in entities if entity in part]
-        # 工序代码 repeats 工序; distinct entity names remain unambiguous.
+        # “工序代码”仍只包含一个实体，出现多个不同实体才视为歧义。
         if len(found) > 1:
             return ()
         if found:
@@ -222,7 +224,7 @@ def requested_execution_fields(question):
             prefix = {'工单': '', '工序': 'operation_', '作业卡': 'job_card_'}[target]
             if attribute in ('编号', '记录编号', '子行编号') or not attribute:
                 if target == '工序' and attribute == '编号' or target == '工单' and attribute == '子行编号':
-                    return ()  # A bare operation number could mean code or row ID.
+                    return ()  # “工序编号”可能指工序代码或子行 ID。
                 field = {'工单': 'work_order_id', '工序': 'operation_code' if not attribute else 'operation_id', '作业卡': 'job_card_id'}[target]
                 if target == '工单' and attribute == '记录编号':
                     field = 'source_record_id'
@@ -261,6 +263,7 @@ def business_citation(item, context):
         **(dict(source_entity=item.source_entity, **selection_kwargs(context.record)) if item.source_entity else {}))
 
 
+# 交付前用最后一次复核的来源重建业务引用，逐项检查草稿中的实体身份、字段值和来源版本。
 def verified_business_citations(result, context, decision):
     """Final structured check, independent of the visible prose/rendering."""
     from ..integrations.mes import MESError
@@ -272,7 +275,7 @@ def verified_business_citations(result, context, decision):
             raise MESError()
         expected = business_citation(item, context)
         for key, value in expected.items():
-            if key == "last_verified_at": continue  # Updated by the third read.
+            if key == "last_verified_at": continue  # 第三次回源复核会更新该时间。
             if json.dumps(citation.get(key), ensure_ascii=False, default=str) != json.dumps(value, ensure_ascii=False, default=str):
                 raise MESError()
         verified.append(expected)

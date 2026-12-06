@@ -12,8 +12,8 @@ from uuid import uuid4
 from backend.app.db.conversation_models import Conversation, ConversationTurn
 from backend.app.db.business_models import BusinessScopeGrant, ConversationBusinessBinding
 from backend.app.db.models import KnowledgeBase, Tenant, User
-from backend.app.knowledge.answer_models import AnswerResult
-from backend.app.knowledge.conversations import ConversationStore
+from backend.app.knowledge.answer.models import AnswerResult
+from backend.app.knowledge.conversation.store import ConversationStore
 from backend.app.security.principal import Principal
 from backend.app.security.retrieval_scope import RetrievalScope
 from tests.test_pg_bm25_integration import bm25_session, _scope  # noqa: F401

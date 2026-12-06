@@ -1,7 +1,7 @@
 """Identity of the configured live ERP projection, never a synthetic fixture."""
 from typing import Literal
 from uuid import UUID
-from .contracts import Contract, Digest, Identifier, canonical_digest
+from .contracts import Contract, Digest, Identifier
 
 LIVE_SOURCE_CONTRACT = 'erpnext-read-only-v1:execution-v1'
 OPENMES_SOURCE_CONTRACT = 'openmes-read-only-v1:qa-v1'
@@ -23,9 +23,3 @@ class OpenMESSourceDescriptor(Contract):
     source_system_id: Identifier
     source_contract: Literal['openmes-read-only-v1:qa-v1'] = OPENMES_SOURCE_CONTRACT
     configuration_sha256: Digest
-
-
-def erpnext_source_descriptor(config):
-    return LiveSourceDescriptor(tenant_id=config.tenant_id, source_system_id=config.source_system_id,
-        configuration_sha256=canonical_digest(dict(endpoint=config.base_url.rstrip('/'),
-            company_plants=config.company_plants, timezone=config.site_timezone, contract=LIVE_SOURCE_CONTRACT)))

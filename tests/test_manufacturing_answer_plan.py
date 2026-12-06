@@ -10,12 +10,12 @@ from test_manufacturing_m3_validation import evidence
 from test_manufacturing_source_units import built_source
 from test_manufacturing_answer_contracts import execution_active, AND_RULE
 from test_manufacturing_selection_contract import payload, grounded_payload
-from backend.app.knowledge.context_builder import ContextBuilder
-from backend.app.knowledge.output_contract import live_generation_schema, prepare_draft
+from backend.app.knowledge.context.builder import ContextBuilder
+from backend.app.knowledge.answer.output_contract import live_generation_schema, prepare_draft
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.answer_repair import preserves_facts
-from backend.app.knowledge.answer_models import AnswerClaim, AnswerDraft, EvidenceFirstAnswerDraft
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.answer.repair import preserves_facts
+from backend.app.knowledge.answer.models import AnswerClaim, AnswerDraft, EvidenceFirstAnswerDraft
 from backend.app.manufacturing.answer_context import manufacturing_answer_context, unknown_start_note
 from backend.app.manufacturing.generation_selection import answer_sources, GroundedDraft
 

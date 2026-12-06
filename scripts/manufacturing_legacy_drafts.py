@@ -1,8 +1,8 @@
 """Explicit offline readers for historical generation drafts; never used by live QA."""
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, create_model
-from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft
-from backend.app.knowledge.output_contract import generation_schema
+from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft
+from backend.app.knowledge.answer.output_contract import generation_schema
 from backend.app.manufacturing.generation_selection import (
     SourceSelection, GroundedDraft, LiveAnswerPlan, answer_schema, lower_answer_plan,
 )

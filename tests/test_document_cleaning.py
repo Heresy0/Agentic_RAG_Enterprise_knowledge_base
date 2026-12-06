@@ -13,7 +13,7 @@ from backend.app.documents.document_cleaning import (
 )
 from backend.app.documents.document_splitter import ContentUnit
 from backend.app.documents import pdf_splitter as pdf
-from backend.app.knowledge.rag import split_file
+from backend.app.documents.file_splitter import split_file
 
 
 @pytest.mark.parametrize('profile', ['pdf_text', 'text_file', 'prose', 'literal'])

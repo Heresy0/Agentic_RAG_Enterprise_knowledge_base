@@ -1,8 +1,8 @@
 from types import SimpleNamespace
 
-from backend.app.knowledge.answer_completion import complete_answer
-from backend.app.knowledge.answer_constraints import generation_constraints
-from backend.app.knowledge.answer_models import AnswerClaim, AnswerDraft
+from backend.app.knowledge.answer.completion import complete_answer
+from backend.app.knowledge.answer.constraints import generation_constraints
+from backend.app.knowledge.answer.models import AnswerClaim, AnswerDraft
 
 
 def item(content, citation='资料1', doc='doc', section='', incidents=()):

@@ -14,7 +14,7 @@ sys.path.insert(0,str(ROOT))
 from scripts.diagnose_manufacturing_answer_focus_regressions import (
     read,digest,main_post,draft_for,check,manufacturing_answer_context,
 )
-from backend.app.knowledge.answer_models import EvidenceFirstAnswerDraft
+from backend.app.knowledge.answer.models import EvidenceFirstAnswerDraft
 from backend.app.manufacturing.generation_selection import GroundedDraft
 
 RUNS={
@@ -59,7 +59,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--phase',choices=('before','after'),required=True)
     parser.add_argument('--out',type=Path,required=True)
-    args=parser.parse_args();out=args.out.resolve();out.relative_to(ROOT/'tmp')
+    args=parser.parse_args()
+    if (ROOT/'backend/app/knowledge/answer').is_dir():
+        parser.error('Run each phase from its original pre-refactor source revision to match the recorded file hashes.')
+    out=args.out.resolve();out.relative_to(ROOT/'tmp')
     out.mkdir(exist_ok=True)
     target=out/(args.phase+'.json');assert not target.exists()
     gold=ROOT/'evals/manufacturing_gold_100_v4'

@@ -76,6 +76,7 @@ def contains_credential(value, secret):
     return False
 
 
+# 主应用访问制造来源的客户端。发送已授权的工厂范围，将响应校验为统一的工单记录并封装为来源快照。
 class MESConnector:
     def __init__(self, config: MESSourceConfig, *, transport=None):
         self.config = config
@@ -97,6 +98,7 @@ class MESConnector:
         if (scope.tenant_id != self.config.tenant_id or scope.source_system_id != self.config.source_system_id
                 or not scope.plant_codes):
             raise BusinessAuthorizationDenied()
+        # 能发送到上游的工厂范围由用户授权与连接配置共同决定。
         plants = scope.plant_codes & frozenset(self.config.allowed_plants)
         if not plants:
             raise BusinessAuthorizationDenied()
@@ -151,8 +153,8 @@ class MESConnector:
             raise MESError() from None
         if not scope.contains_record(record) or record.plant_code not in plants:
             raise MESError()
-        # Even a schema-valid upstream record must not reflect the service
-        # credential into user responses, snapshots or model inputs.
+        # 上游记录通过 Schema 校验后，仍须防止服务凭据进入
+        # 用户响应、快照或模型输入。
         secret = self.config.token.get_secret_value()
         if contains_credential(record.model_dump(mode='json'), secret):
             raise MESError()
@@ -174,6 +176,7 @@ class MESConnector:
         record = self._validate_record(payload, scope, plants)
         if self.config.batch_step_selection and record.schema_version!='openmes-work-order-v1':
             raise MESError()
+        # 响应必须对应请求的完整执行层级，工单编号一致仍需比对选定实体。
         if record.work_order_id != work_order_id or selection_kwargs(record) != selection:
             raise MESError()
         if expected_source_revision is not None and record.source_revision != expected_source_revision:
@@ -186,6 +189,7 @@ class MESConnector:
             raise BusinessAuthorizationDenied()
         current = await self.read_context(previous.record.work_order_id, scope=scope,
             expected_source_revision=previous.record.source_revision, **selection_kwargs(previous.record))
+        # 修订号相同仍需核对投影内容，复核成功后保留首次采集时间。
         if current.payload_sha256 != previous.payload_sha256:
             raise MESError()
         return current.model_copy(update={'fetched_at': previous.fetched_at})

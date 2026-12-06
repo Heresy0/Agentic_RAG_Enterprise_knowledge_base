@@ -7,6 +7,7 @@ from redis import Redis
 from redis.exceptions import RedisError
 
 
+# 每个槽位用独立令牌标识，到期时间用于回收进程退出后未释放的槽位。
 ACQUIRE_SCRIPT = """
 local limit = tonumber(ARGV[1])
 local lease_ms = tonumber(ARGV[2])
@@ -140,6 +141,7 @@ class ConcurrencyLimiterUnavailable(RuntimeError):
     """Redis 无法完成并发槽位操作。"""
 
 
+# 为正在处理的请求分配并发租约。调用方为耗时请求续租，并在处理结束后释放槽位。
 class TenantConcurrencyLimiter:
     def __init__(
         self,
@@ -303,6 +305,7 @@ def maintain_concurrency_lease(limiter, lease, *, lease_seconds, interval_second
     if interval <= 0:
         raise ValueError("interval_seconds 必须为正数")
 
+    # 后台线程为同步阻塞期间续租，前台通过 check 在交付前复核租约。
     def heartbeat():
         while not stop.wait(interval):
             try:

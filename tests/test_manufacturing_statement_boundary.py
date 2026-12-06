@@ -9,10 +9,10 @@ from test_manufacturing_applicability import catalog
 from test_manufacturing_m3_api import harness, ask
 from test_manufacturing_m3_validation import evidence
 from test_manufacturing_server_bindings import draft_for
-from backend.app.knowledge.answer_models import AnswerClaim, AnswerDraft
+from backend.app.knowledge.answer.models import AnswerClaim, AnswerDraft
 from backend.app.knowledge.answer_service import AnswerService
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.context.builder import ContextBuilder
 from backend.app.manufacturing.answer_context import manufacturing_answer_context
 from backend.app.manufacturing.generation_models import compile_applicability_bindings
 

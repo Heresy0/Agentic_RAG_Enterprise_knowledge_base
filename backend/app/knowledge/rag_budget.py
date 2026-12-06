@@ -24,6 +24,7 @@ def query_key(query):
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", query)).casefold()
 
 
+# 供同一轮可选规划、补查和修复共用的额度，记录调用、Token、耗时与取证次数。
 @dataclass
 class RagBudget:
     max_calls: int = 4
@@ -34,7 +35,7 @@ class RagBudget:
     calls: int = 0
     charged_tokens: int = 0
     seconds: float = 0
-    searches: int = 1  # Includes the unchanged first retrieval.
+    searches: int = 1  # 预算也计入沿用原逻辑的首次检索。
     reads: int = 0
     feedback_attempts: int = 0
     regenerations: int = 0
@@ -66,7 +67,7 @@ class RagBudget:
             raise RagBudgetExceeded("可选 RAG 模型预算已耗尽")
 
     def _note_limit(self, reason):
-        # Record actual shared-quota rejection, not normal loop completion.
+        # 仅在请求确因共享配额耗尽而被拒绝时记录。
         if self.limited_by is None:
             self.limited_by = reason
 
@@ -97,7 +98,7 @@ class RagBudget:
             yield self.remaining_seconds
         finally:
             events = usage.events[cursor:] if usage else []
-            # Unknown attempts, including failures, must not become free retries.
+            # 失败等用量未知的调用尝试也占用预算，避免重试绕过用量限制。
             known = sum(row["total_tokens"] for row in events if row.get("total_tokens") is not None)
             self.charged_tokens += (known if events and all(row.get("total_tokens") is not None
                                                           for row in events) else max(known, reservation))

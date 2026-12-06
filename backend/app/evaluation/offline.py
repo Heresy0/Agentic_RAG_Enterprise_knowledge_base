@@ -32,7 +32,7 @@ def evaluate_parsing(corpus, cases, *, ocr=False):
             splitter = {"docx": split_docx, "pdf": split_pdf, "md": split_markdown, "txt": split_txt}[entry["format"]]
             parsed = splitter(path)
             chunks[path.name] = [dict(document_name=path.name, content=chunk.page_content) for chunk in parsed]
-            # An introductory paragraph legitimately has an empty section path.
+            # 文档引言段允许章节路径为空。
             valid = bool(parsed) and all(chunk.page_content.strip() and chunk.metadata.get("document_name")
                                         and "section_path" in chunk.metadata for chunk in parsed)
             records.append(dict(record, status="passed" if valid else "failed", chunks=len(parsed),
@@ -67,10 +67,10 @@ SECURITY_TEST_FILES = ["tests/test_authorization.py", "tests/test_qa_api.py",
 
 
 def evaluate_security_unit(project_root, report_dir):
-    # Test paths are a fixed allowlist, never arbitrary commands from a config.
+    # 测试路径来自固定白名单，避免执行配置中的任意命令。
     junit = (report_dir / "security_unit.xml").resolve()
-    # Keep the load-test plugin/fixtures out of regular TestClient regressions.
-    # The test host still needs local socketpair access for asyncio on Windows.
+    # 常规 TestClient 回归跳过压测插件和夹具。
+    # Windows 上的 asyncio 仍需要在测试机使用本地 socketpair。
     command = [sys.executable, "-m", "pytest", "-p", "no:locust", *SECURITY_TEST_FILES, "-q", f"--junitxml={junit}"]
     try:
         result = subprocess.run(command, cwd=project_root, capture_output=True, timeout=180)

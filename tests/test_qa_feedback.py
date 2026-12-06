@@ -20,9 +20,9 @@ from backend.app.db.quality_models import QARun, QARunScope, QAFeedback
 from backend.app.evaluation.trace import record_context, record_documents, record_scope
 from backend.app.governance.tenant_concurrency_limiter import ConcurrencyDecision, ConcurrencyLease
 from backend.app.governance.tenant_rate_limiter import RateLimitDecision
-from backend.app.knowledge.answer_models import AnswerResult, Citation
-from backend.app.knowledge.context_builder import BuiltContext, ContextItem
-from backend.app.knowledge.conversation_service import ConversationAnswerService
+from backend.app.knowledge.answer.models import AnswerResult, Citation
+from backend.app.knowledge.context.builder import BuiltContext, ContextItem
+from backend.app.knowledge.conversation.service import ConversationAnswerService
 from backend.app.quality.capture import capture_snapshot
 from backend.app.security.dependencies import get_current_principal
 from backend.app.security.principal import Principal

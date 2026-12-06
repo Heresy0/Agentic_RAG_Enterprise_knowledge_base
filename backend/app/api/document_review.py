@@ -1,3 +1,4 @@
+# 资料复核接口把已完成索引的文档版本与发布决定绑定，也处理 OCR 确认和制造适用性标注。
 """Inspect and publish an indexed source under the existing editor permission."""
 import hashlib
 from datetime import datetime, timezone
@@ -100,12 +101,13 @@ def inspect_document(knowledge_base_id: UUID, document_id: UUID, response: Respo
         next_after=rows[limit-1].chunk_index if len(rows) > limit else None)
 
 
+# 调用方提供看到的文档版本和审核修订号，服务端据此确认本次决定针对同一份资料。
 @router.put("/{knowledge_base_id}/documents/{document_id}/publication")
 def update_publication(knowledge_base_id: UUID, document_id: UUID, payload: PublicationInput,
         request: Request, response: Response, principal: Principal = Depends(get_current_principal),
         session: Session = Depends(get_database_session)):
     response.headers["Cache-Control"] = "no-store"
-    # Same lock order as indexing: a reviewer cannot publish a concurrent candidate.
+    # 沿用索引流程的加锁顺序，防止审核时发布正在切换的候选版本。
     session.scalar(select(Tenant).where(Tenant.id == principal.tenant_id).with_for_update())
     doc = authorized_document(session, principal, knowledge_base_id, document_id, lock=True)
     previous = publication(doc)

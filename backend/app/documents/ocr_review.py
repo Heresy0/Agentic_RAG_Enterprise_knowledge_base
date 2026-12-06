@@ -28,8 +28,8 @@ def apply_reviewed_ocr(text, *, file_hash, page):
         before, after = correction['before'], correction['after']
         if not before or not after or before == after:
             raise ValueError('OCR更正必须包含不同的完整原文和校对文本')
-        # Require one exact labelled phrase on the reviewed page; do not replace
-        # a person's name globally, or infer what a changed OCR output means.
+        # 只在已复核页面中匹配唯一一处带标签的完整短语。
+        # 避免全局替换人名，也不推断变化后的 OCR 输出。
         if correction['page'] != page or text.count(before) != 1:
             continue
         text = text.replace(before, after, 1)

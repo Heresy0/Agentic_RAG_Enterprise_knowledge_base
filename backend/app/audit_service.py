@@ -1,3 +1,5 @@
+# 记录授权拒绝、文档变更和质量审核等操作的结果，通过请求标识关联同一次业务操作。
+
 import logging
 from datetime import datetime
 from uuid import UUID
@@ -55,6 +57,7 @@ def _validate_safe_details(
     *,
     path: str = "details",
 ) -> None:
+    # 字段白名单覆盖嵌套对象，列表中的对象使用相同口径。
     if isinstance(value, dict):
         for key, child in value.items():
             normalized_key = str(key).strip().lower()

@@ -41,6 +41,7 @@ def source_binding(run, feedback):
         feedback=feedback_snapshot(feedback)))
 
 
+# 从用户同意共享的问答建立审核记录，管理证据摘录、人工判定和可用于回归评测的样本版本。
 class ReviewStore:
     def __init__(self, session, principal, settings=None):
         self.session, self.principal = session, principal
@@ -98,6 +99,7 @@ class ReviewStore:
                 QualityCase.tenant_id == self.principal.tenant_id).with_for_update().execution_options(populate_existing=True))
         return case, run, feedback
 
+    # 以一次问答为单位创建审核单，再次打开时返回已有记录。
     def open_case(self, run_id):
         run, feedback = self.require_run(run_id, lock=True)
         case = self.session.scalar(select(QualityCase).where(QualityCase.tenant_id == run.tenant_id,
@@ -117,6 +119,7 @@ class ReviewStore:
         return case, run, feedback, True
 
     def resolve_evidence(self, run, selected, *, require_current=True):
+        # 摘录始终从当次问答的上下文定位，批准样本时还要求这版来源当前可用。
         context = run.snapshot_json.get("context") or {}
         by_id = {item["citation_id"]: item for item in context.get("items", [])}
         result = []
@@ -212,6 +215,7 @@ class ReviewStore:
                 corpus_sha256=payload["corpus_sha256"]))
 
     def create_dataset(self, payload):
+        # 版本清单记录审核修订和样本指纹，导出时按同一顺序从审核记录还原内容。
         samples, members = [], []
         for case_id in sorted(payload.case_ids):
             case, run, feedback = self.get_case(case_id, lock=True)
@@ -232,7 +236,7 @@ class ReviewStore:
         samples, stale = [], False
         for member in dataset.manifest_json["members"]:
             case, run, feedback = self.get_case(UUID(member["case_id"]), lock=require_current)
-            # Export consent is checked again even for previously created versions.
+            # 导出前重新校验同意状态，包括此前已创建的版本。
             if not feedback.allow_dataset_export:
                 raise ObservationNotFound()
             eligible, _ = self.eligibility(case, run, feedback)

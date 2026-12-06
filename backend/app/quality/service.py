@@ -12,6 +12,7 @@ from ..db.conversation_models import ConversationTurn
 from ..db.models import KnowledgeDocument
 from ..db.quality_models import QARun, QARunScope, QAFeedback
 from ..db.business_models import QARunBusinessScope
+from ..knowledge.answer import prompts
 from ..security.authorization import AuthorizationService
 
 
@@ -23,13 +24,15 @@ class ObservationNotFound(LookupError):
 def pipeline_fingerprint():
     root = Path(__file__).resolve().parents[1]
     digest = hashlib.sha256()
+    # 指纹基于相对路径和源码字节，移动部署目录不影响结果，注释变化也会改变指纹。
     for path in sorted(root.rglob("*.py")):
         digest.update(path.relative_to(root).as_posix().encode())
         digest.update(b"\0")
         digest.update(path.read_bytes())
-    return dict(code_sha256=digest.hexdigest(), prompts_sha256=hashlib.sha256((root / "knowledge/prompts.py").read_bytes()).hexdigest())
+    return dict(code_sha256=digest.hexdigest(), prompts_sha256=hashlib.sha256(Path(prompts.__file__).read_bytes()).hexdigest())
 
 
+# 将本轮问题、回答、证据快照和授权范围写入数据库，由 API 调用方提交外层事务。
 def save_run(session, *, run_id, request_id, principal, scope, question, result, capture, settings, conversation_id=None, model_usage=(), manufacturing=None):
     status, snapshot = capture.freeze()
     if manufacturing is not None:
@@ -45,7 +48,7 @@ def save_run(session, *, run_id, request_id, principal, scope, question, result,
         "estimated_cost", "currency", "persisted")} for row in model_usage]
     if len(json.dumps(snapshot, ensure_ascii=False).encode()) > 2_000_000:
         status, snapshot = "incomplete", dict(schema_version=1, context=None, history=[])
-    # A failed diagnostic write rolls back only its savepoint, not the completed conversation.
+    # 诊断写入失败时只回滚其保存点，已完成的会话轮次仍可提交。
     with session.begin_nested():
         turn = None
         if conversation_id is not None:
@@ -70,6 +73,7 @@ def save_run(session, *, run_id, request_id, principal, scope, question, result,
     return row
 
 
+# 供反馈和审核入口查询问答记录，读取时按当前授权、来源可用性及用户共享设置校验。
 class FeedbackStore:
     def __init__(self, session, principal):
         self.session, self.principal = session, principal
@@ -84,6 +88,7 @@ class FeedbackStore:
         from ..manufacturing.history_access import run_business_allowed
         scoped = QARunScope
         same_run = (scoped.tenant_id == QARun.tenant_id, scoped.run_id == QARun.id)
+        # 一次问答可跨知识库，历史快照只有在所有参与检索的库仍获授权时才可见。
         return [QARun.tenant_id == self.principal.tenant_id,
                 run_business_allowed(self.principal),
                 (QARun.user_id == self.principal.user_id) | run_business_allowed(self.principal, review=True),
@@ -91,6 +96,7 @@ class FeedbackStore:
                 ~exists(select(scoped.run_id).where(*same_run, scoped.knowledge_base_id.not_in(allowed)))]
 
     def sources_available(self, run):
+        # 历史答复、检索阶段记录和会话历史都可能保留文档来源，读取时统一复查。
         context = run.snapshot_json.get("context") or {}
         values = [item.get("document_id") for item in context.get("items", [])]
         values += [item.get("document_id") for item in run.response_json.get("citations", [])]

@@ -25,8 +25,8 @@ def statement_units(content):
     flush()
     units = []
     for block in blocks:
-        # A lead-in may be separated from its conditions by a blank line. Never
-        # make that separation a license to quote only the consequence.
+        # 引导语与条件之间可能隔有空行。
+        # 引用结果时仍要连同其前置条件一起引用。
         if units and units[-1].rstrip().endswith(("：", ":", "，", ",", "；", ";")):
             units[-1] += "\n\n" + block
         else:
@@ -58,7 +58,7 @@ _DURATION = r"(\d+(?:\.\d{1,6})?)(小时|分钟|秒)"
 
 def duration_question(question):
     matches = list(re.finditer(r"连续停机(?:刚好|恰好|正好|为|了)\s*" + _DURATION, question))
-    # Multiple or qualified scenarios need a normal evidence-based answer.
+    # 遇到多个场景或带限定条件时，走常规的证据问答流程。
     if len(matches) != 1 or re.search(r"至少|最多|大约|约为|不到|不超过|不少于|可能|或者", question):
         return None
     match = matches[0]
@@ -129,21 +129,21 @@ def execution_boundary_verdict(question, draft, context):
         if claim.calculation is not None:
             continue
         if isinstance(draft, GroundedDraft) and claim.claim_kind is None:
-            # New prose does not carry a role or an exact excerpt. Derive the
-            # same bounded verdict from complete units of its cited sources.
+            # 新版草稿的正文没有角色标记或精确的原文摘录。
+            # 用它所引用的完整原文单元推导同样受证据约束的结论。
             statements = [(text, [guide]) for guide in guides for text in statement_units(guide.content)]
         elif claim.claim_kind == 'work_requirement' and complete_source_statement(claim.text, guides):
             statements = [(claim.text, guides)]
         else:
             continue
         for text, cited_guides in statements:
-            # Supported rule forms explicitly require inspection AND quality sign-off.
-            # Exceptions and other wording need a normal evidence-based answer.
+            # 此处识别明确要求同时完成检验和质量签署的规则。
+            # 例外条款和其他表述走常规的证据问答流程。
             if re.search(r'除非|除外|无需|不必|免检|豁免', text):
                 continue
             independent = re.search(r'(?:首件确认(?:须|必须)|每次开工连续检查)[^。；\n]*(?:所有必检项目全部合格|全部项目合格后)[，,]?(?:并)?由质量人员签署', text)
-            # A complete, explicit AND-list is another independent-requirement form.
-            # Merely finding inspection/signature words in adjacent prose is not proof.
+            # 完整清单若明确要求同时满足所有列出的条件，也可用于识别独立要求。
+            # 相邻段落同时出现检验和签署字样，仍不足以证明它们都是必备条件。
             if (not independent and re.match(r'^恢复后续作业前必须同时满足以下条件[:：]\s*\n', text)
                     and re.search(r'(?m)^\s*[0-9]+[.、]\s*适用指导书要求的首件检查全部合格[。.]?\s*$', text)
                     and re.search(r'(?m)^\s*[0-9]+[.、]\s*质量人员完成签署(?:[，,][^。\n]*)?[。.]?\s*$', text)):

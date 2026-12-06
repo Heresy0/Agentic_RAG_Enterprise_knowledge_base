@@ -10,7 +10,7 @@ from typing import Sequence, Union
 from alembic import op
 
 
-# revision identifiers, used by Alembic.
+# Alembic 使用的迁移版本标识。
 revision: str = '57b2cab16960'
 down_revision: Union[str, Sequence[str], None] = '301e7f0d190f'
 branch_labels: Union[str, Sequence[str], None] = None

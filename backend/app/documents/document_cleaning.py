@@ -118,7 +118,7 @@ def clean_document(units, *, source_format, upstream_traces=()):
 
 
 def summarize_cleaning(chunks):
-    # A parent block/page/file trace is repeated on its child chunks. Count it once.
+    # 同一父块、页面或文件的清洗记录会复制到多个子块，汇总时只计一次。
     traces = {t['id']:t for chunk in chunks for t in chunk.metadata.get('cleaning', {}).get('traces', ())}
     return dict(version=CLEANING_VERSION, trace_count=len(traces),
                 changed_stages=sum(t['changed'] for t in traces.values()),

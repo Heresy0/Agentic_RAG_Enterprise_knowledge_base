@@ -1,3 +1,4 @@
+# 制造工作台的 HTTP 接口。工单选择接口读取 ERP/MES 层级，问答接口把所选实体交给 ManufacturingService。
 """Authenticated, read-only work-order guidance over the shared QA services."""
 from contextlib import contextmanager
 import logging
@@ -18,10 +19,10 @@ from ..governance.tenant_rate_limiter import RateLimiterUnavailable, TenantRateL
 from ..governance.tenant_concurrency_limiter import (ConcurrencyLimiterUnavailable, TenantConcurrencyExceeded,
     maintain_concurrency_lease)
 from ..integrations.mes import MESError, MESNotFound, MESUnavailable
-from ..knowledge.answer_models import AnswerResult
+from ..knowledge.answer.models import AnswerResult
 from ..knowledge.generation_errors import RECOVERABLE_GENERATION_ERRORS
-from ..knowledge.milvus_store import VectorStoreUnavailable
-from ..knowledge.conversations import ConversationBusy, ConversationNotFound
+from ..knowledge.retrieval.milvus_store import VectorStoreUnavailable
+from ..knowledge.conversation.store import ConversationBusy, ConversationNotFound
 from ..manufacturing.access import WorkOrderAccessService
 from ..manufacturing.batch_access import BatchExecutionAccess, public_execution
 from ..manufacturing.contracts import Contract, Identifier, ManufacturingQuestion
@@ -111,8 +112,8 @@ def fail(exc, request_id):
 
 
 def log_internal_error(exc, request_id, *, stage="request"):
-    # Exception messages, source lines, locals and chained provider payloads can
-    # contain credentials. Log code locations and type only, tied to the request.
+    # 异常详情、源码行、局部变量和异常链中的供应商响应都可能包含凭据。
+    # 日志只记录代码位置和异常类型，并关联请求标识。
     frames = [dict(file=Path(frame.filename).name, line=frame.lineno, function=frame.name)
               for frame in traceback.extract_tb(exc.__traceback__)[-8:]]
     logger.error(event_message("manufacturing.internal_error", request_id=request_id,
@@ -240,7 +241,7 @@ async def create_conversation(payload: ConversationInput, request: Request, resp
         access = WorkOrderAccessService(session, connector_for(request, principal))
         context = await access.read_context(principal=principal, work_order_id=payload.work_order_id,
             expected_source_revision=payload.expected_source_revision, **selection_kwargs(payload))
-        # Reauthorize after the source await before storing a business binding.
+        # 异步读取来源后再次鉴权，确认权限仍有效再保存业务绑定。
         AuthorizationService(session).require_retrieval_scope(principal=principal, knowledge_base_id=payload.knowledge_base_id)
         row = store.create_bound(context)
         AuditService(session).add(tenant_id=principal.tenant_id, actor_user_id=principal.user_id,
@@ -293,8 +294,8 @@ def qa_failure(session, principal, payload, request_id, exc):
     if payload.conversation_id is not None and isinstance(exc, (MESError, BusinessAuthorizationDenied,
             AuthorizationDenied, ManufacturingScopeChanged)):
         invalidate_binding(session, principal, payload.conversation_id)
-    # Usage has its own transaction. A storage outage during failure auditing
-    # must not erase it or turn this into a successful QA response.
+    # 模型用量使用独立事务，写入失败审计时即使存储不可用，
+    # 也要保留用量记录并继续按问答失败处理。
     try:
         AuditService(session).record(tenant_id=principal.tenant_id, actor_user_id=principal.user_id,
             action="manufacturing.qa_queried", resource_type="knowledge_base", outcome="failed", request_id=request_id,
@@ -304,6 +305,8 @@ def qa_failure(session, principal, payload, request_id, exc):
         log_internal_error(audit_error, request_id, stage="failure_audit")
 
 
+# 接收问题、上游实体选择和可选会话，返回回答、业务来源及适用性信息。
+# 问答服务完成来源核对后，接口提供的回调负责提交审计和问答快照。
 @router.post("/qa", response_model=ManufacturingResponse)
 async def manufacturing_qa(payload: ManufacturingExecutionQuestion, request: Request, response: Response,
         principal: Principal = Depends(get_current_principal), session: Session = Depends(get_database_session)):
@@ -316,6 +319,7 @@ async def manufacturing_qa(payload: ManufacturingExecutionQuestion, request: Req
             scope = AuthorizationService(session).require_retrieval_scope(principal=principal, knowledge_base_id=payload.knowledge_base_id)
             connector = connector_for(request, principal)
             WorkOrderAccessService(session, connector).scope(principal)
+            # 制造问答与通用问答共用租户的 QA 限流计数和并发槽位。
             rate = request.app.state.tenant_rate_limiter.consume(tenant_id=principal.tenant_id, resource="qa",
                 limit=request.app.state.settings.qa_rate_limit_requests,
                 window_seconds=request.app.state.settings.qa_rate_limit_window_seconds)
@@ -334,6 +338,7 @@ async def manufacturing_qa(payload: ManufacturingExecutionQuestion, request: Req
                     request_id=identifier, actor_user_id=principal.user_id, actor_external_subject=principal.external_subject,
                     conversation_id=payload.conversation_id) as usage, capture_snapshot(scope, payload.question,
                         enabled=getattr(request.app.state.settings, "qa_snapshots_enabled", True)) as observation:
+                    # 制造服务复核来源后回调，用实际检索范围和来源快照保存本轮记录。
                     def commit(result, selected_scope, snapshot):
                         check()
                         if observation is not None:

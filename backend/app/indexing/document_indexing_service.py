@@ -1,3 +1,4 @@
+# 把解析后的文档分块写入关键词检索和向量检索所需的存储，并在 SQL 中切换当前索引。
 import hashlib
 import json
 import mimetypes
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 from ..knowledge.keyword_tokenizer import build_keyword_text
 from ..documents.policy_metadata import enrich_chunks
 from ..documents.chunk_quality import summarize_quality
+from ..documents.file_splitter import split_file
 from ..documents.ocr_review import review_revision
 from ..documents.parent_chunks import publish_parents
 from ..documents.publication import require_review
@@ -30,10 +32,9 @@ from ..knowledge.rag import (
     calculate_file_hash,
     calculate_source_id,
     create_embeddings,
-    split_file,
 )
 from ..security.retrieval_scope import RetrievalScope
-from ..knowledge.milvus_store import MilvusVectorStore, make_vector_records
+from ..knowledge.retrieval.milvus_store import MilvusVectorStore, make_vector_records
 from .vector_sync_service import enqueue_vector_delete
 
 
@@ -63,6 +64,7 @@ class DocumentIndexingService:
             embeddings or create_embeddings(settings)
         )
 
+    # 命令行批量入库入口，按原件路径识别文档。返回新写入分块数，当前索引可复用时返回 0。
     @audited_scope
     def index_file(
         self,
@@ -186,7 +188,7 @@ class DocumentIndexingService:
                 file_hash=file_hash,
             )
 
-            # New generations are excluded by the SQL-derived search filter until commit.
+            # 检索只接受 SQL 记录中的当前向量批次，候选向量要等事务提交后才进入检索范围。
             self._vector_store.upsert(make_vector_records(new_chunks, validated_embeddings))
             self._session.add_all(new_chunks)
 
@@ -213,6 +215,7 @@ class DocumentIndexingService:
 
         return len(new_chunks)
 
+    # 上传 Worker 的入库入口。任务给出已有文档 ID 和目标版本，成功时用候选分块替换当前索引。
     @audited_scope
     def index_document_candidate(
         self,
@@ -319,6 +322,7 @@ class DocumentIndexingService:
             )
         )
 
+        # 切分和嵌入期间释放文档事务，发布前持锁复核候选的目标版本。
         try:
             self._lock_tenant(scope)
             document = self._session.scalar(
@@ -391,7 +395,7 @@ class DocumentIndexingService:
                     == document.id,
                 )
             )
-            # New generations are excluded by the SQL-derived search filter until commit.
+            # 检索只接受 SQL 记录中的当前向量批次，候选向量要等事务提交后才进入检索范围。
             self._vector_store.upsert(make_vector_records(new_chunks, validated_embeddings))
             self._session.add_all(new_chunks)
 
@@ -435,6 +439,7 @@ class DocumentIndexingService:
             raise DocumentCandidateNotFound("租户不存在")
 
     def _retire_generations(self, *, scope, document_id):
+        # 旧向量批次的删除任务与 SQL 版本切换同事务提交，由同步 Worker 清理。
         generations = self._session.scalars(select(DocumentChunk.vector_generation).where(
             DocumentChunk.tenant_id == scope.tenant_id, DocumentChunk.knowledge_base_id == scope.knowledge_base_id,
             DocumentChunk.document_id == document_id).distinct()).all()
@@ -684,6 +689,7 @@ class DocumentIndexingService:
 
         enrich_chunks(chunks, document_name)
 
+        # 解析器记录的是读入路径，引用元数据统一使用调用方提供的正式来源。
         for chunk in chunks:
             chunk.metadata["source"] = source
             chunk.metadata["document_name"] = (

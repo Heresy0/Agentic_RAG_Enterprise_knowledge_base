@@ -4,8 +4,8 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from backend.app.knowledge.answer_coverage import coverage_errors, coverage_snapshot, question_requirements, requirement_prompt
-from backend.app.knowledge.answer_models import AnswerClaim, GenerationAnswerDraft
+from backend.app.knowledge.answer.coverage import coverage_errors, coverage_snapshot, question_requirements, requirement_prompt
+from backend.app.knowledge.answer.models import AnswerClaim, GenerationAnswerDraft
 
 
 def draft(coverage, *, answerable=True, claims=None):
@@ -47,7 +47,7 @@ def test_one_anchor_can_have_multiple_semantic_aspects_and_shared_claims():
 @pytest.mark.parametrize('model_name', ['GenerationAnswerDraft', 'EvidenceFirstAnswerDraft'])
 @pytest.mark.parametrize('blank', ['', ' \t\n'])
 def test_answered_empty_gap_is_normalized_for_live_and_legacy_drafts(model_name, blank):
-    from backend.app.knowledge import answer_models
+    from backend.app.knowledge.answer import models as answer_models
     model = getattr(answer_models, model_name)
     answer = model.model_validate(dict(answerable=True, response_type='answer',
         claims=[dict(text='实际时间未知', citations=['资料1'])], coverage=[row(missing_information=blank)]))

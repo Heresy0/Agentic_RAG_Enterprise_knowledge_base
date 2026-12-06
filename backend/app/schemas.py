@@ -1,6 +1,7 @@
+# 通用问答与资料管理的 HTTP 数据模型，约定输入字段、类型检查和返回结构。
 from uuid import UUID
 from pydantic import BaseModel, Field
-from .knowledge.answer_models import AnswerResult
+from .knowledge.answer.models import AnswerResult
 from datetime import datetime
 
 
@@ -15,6 +16,7 @@ class KnowledgeQuestionRequest(BaseModel):
     )
 
 
+# 在业务层的回答和引用上附加接口信息。run_id 可用于提交反馈，conversation_id 用于后续追问。
 class KnowledgeQuestionResponse(AnswerResult):
     run_id: UUID | None = None
     snapshot_status: str | None = None
@@ -88,6 +90,7 @@ class DocumentIndexingJobListResponse(BaseModel):
     items: list[DocumentIndexingJobDetail]
 
 
+# 上传接口返回当前文档记录和后台任务。任务追踪候选版本，文档记录可能仍指向旧版本。
 class KnowledgeDocumentUploadResponse(BaseModel):
     document: KnowledgeDocumentSummary
     indexing_job: DocumentIndexingJobSummary

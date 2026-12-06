@@ -9,9 +9,9 @@ from test_milvus_integration import postgres_session, vector_store
 from backend.app.db.models import Tenant, User, KnowledgeBase, KnowledgeBaseUserGrant, KnowledgeDocument, DocumentChunk
 from backend.app.evaluation.trace import capture_trace
 from backend.app.knowledge.evidence_coordinator import EvidenceCoordinator
-from backend.app.knowledge.milvus_store import make_vector_records
+from backend.app.knowledge.retrieval.milvus_store import make_vector_records
 from backend.app.knowledge.retrieval_service import RetrievalService
-from backend.app.knowledge.reranker import BaseReranker, RerankResult
+from backend.app.knowledge.retrieval.reranker import BaseReranker, RerankResult
 from backend.app.model_usage import usage_context
 from backend.app.security.authorization import AuthorizationDenied
 from backend.app.security.retrieval_scope import RetrievalScope
@@ -120,10 +120,10 @@ def test_input_planner_and_agent_use_same_real_authorization(scenario):
 def test_new_model_phases_cannot_continue_after_real_grant_revocation(scenario, phase):
     from sqlalchemy import delete
     from backend.app.knowledge.query_planner import QueryPlanner
-    from backend.app.knowledge.answer_repair import AnswerRepair
-    from backend.app.knowledge.answer_models import GenerationAnswerDraft
-    from backend.app.knowledge.answer_validation import AnswerValidator
-    from backend.app.knowledge.context_builder import ContextBuilder
+    from backend.app.knowledge.answer.repair import AnswerRepair
+    from backend.app.knowledge.answer.models import GenerationAnswerDraft
+    from backend.app.knowledge.answer.validation import AnswerValidator
+    from backend.app.knowledge.context.builder import ContextBuilder
     from backend.app.knowledge.rag_budget import RagBudget, rag_budget_scope
     session, scope, actor, retrieval, _ = scenario
     settings = SimpleNamespace(rag_planner_mode='auto', rag_repair_enabled=True, chat_model='fake',

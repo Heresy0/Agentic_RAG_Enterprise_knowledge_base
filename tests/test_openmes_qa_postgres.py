@@ -45,12 +45,14 @@ def test_postgres_batch_binding_constraints_snapshot_and_guarded_downgrade(monke
                     with pytest.raises(IntegrityError):
                         db.execute(text('UPDATE conversation_business_bindings SET '+values+' WHERE conversation_id=:id'),dict(id=identifier));db.commit()
                     db.rollback()
+            with h.c.session_factory() as db:
+                starting_revision = db.scalar(text('SELECT version_num FROM alembic_version'))
             env=dict(os.environ,DATABASE_URL=os.environ['MANUFACTURING_TEST_DATABASE_URL'])
             result=subprocess.run([sys.executable,'-X','utf8','-m','alembic','downgrade','f2b8c0a961d3'],env=env,capture_output=True)
             guarded=result.returncode!=0 and '丢失业务边界'.encode('utf-8') in result.stderr
             assert guarded,'OpenMES binding downgrade was not guarded.'
             with h.c.session_factory() as db:
-                assert db.scalar(text('SELECT version_num FROM alembic_version'))=='e9b2d4f60713'
+                assert db.scalar(text('SELECT version_num FROM alembic_version')) == starting_revision
         finally:
             asyncio.run(connector.aclose());asyncio.run(app.state.openmes_client.aclose())
 

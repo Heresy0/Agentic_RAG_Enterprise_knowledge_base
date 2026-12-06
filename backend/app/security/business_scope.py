@@ -19,6 +19,7 @@ class BusinessAuthorizationDenied(PermissionError):
         super().__init__("当前业务范围不可访问。")
 
 
+# 调用 ERP/MES 前确定的业务访问范围，包含租户、用户、来源系统、可访问工厂及操作权限。
 @dataclass(frozen=True, slots=True)
 class BusinessScope:
     tenant_id: UUID
@@ -49,6 +50,7 @@ class BusinessScope:
         return self.contains(record.tenant_id, record.source_system_id, record.plant_code)
 
 
+# 从数据库核定来源系统的工厂授权，并在上游复核期间检查原范围是否仍然有效。
 class BusinessAuthorizationService:
     def __init__(self, session: Session):
         self.session = session
@@ -65,6 +67,7 @@ class BusinessAuthorizationService:
         rows = self.session.execute(select(BusinessScopeGrant.plant_code, BusinessScopeGrant.permission).where(
             BusinessScopeGrant.tenant_id == principal.tenant_id, BusinessScopeGrant.user_id == principal.user_id,
             BusinessScopeGrant.source_system_id == source_system_id)).all()
+        # 审核工厂需要同时具备查看和审核授权，两种授权独立维护。
         view = {r.plant_code for r in rows if r.permission == "view"}
         allowed = view if permission == "view" else view & {r.plant_code for r in rows if r.permission == "review"}
         if not allowed:
@@ -76,6 +79,7 @@ class BusinessAuthorizationService:
             raise BusinessAuthorizationDenied()
         current = self.require_scope(principal=principal, source_system_id=scope.source_system_id,
                                      permission=scope.permission)
+        # 调用方可能已经读取旧范围内的记录，旧范围只要有一部分被撤权就中止。
         if not scope.plant_codes <= current.plant_codes:
             raise BusinessAuthorizationDenied()
         return current

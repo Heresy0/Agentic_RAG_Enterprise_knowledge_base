@@ -17,6 +17,7 @@ from backend.app.manufacturing.batch_contracts import BatchPage, StepPage
 from backend.app.manufacturing.contracts import Identifier, canonical_digest
 
 
+# 建立独立的只读 HTTP 服务，提供按层级浏览的接口，以及专供问答使用的工单投影接口。
 def create_app(config,*,transport=None):
     client=OpenMESClient(config,transport=transport)
     @asynccontextmanager

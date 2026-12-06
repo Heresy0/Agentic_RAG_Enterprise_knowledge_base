@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 import requests
 
-from backend.app.knowledge.milvus_store import MilvusVectorStore, VectorStoreUnavailable, vector_record_id
+from backend.app.knowledge.retrieval.milvus_store import MilvusVectorStore, VectorStoreUnavailable, vector_record_id
 from backend.app.security.retrieval_scope import RetrievalScope
 
 

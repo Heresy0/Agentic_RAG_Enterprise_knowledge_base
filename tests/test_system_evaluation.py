@@ -303,8 +303,8 @@ def test_replay_cli_produces_separate_layers_without_network(tmp_path):
 
 def test_answer_trace_uses_actual_trimmed_context_not_raw_candidates(monkeypatch):
     from backend.app.knowledge import answer_service as module
-    from backend.app.knowledge.answer_models import GenerationAnswerDraft
-    from backend.app.knowledge.context_builder import ContextBuilder
+    from backend.app.knowledge.answer.models import GenerationAnswerDraft
+    from backend.app.knowledge.context.builder import ContextBuilder
     scope = RetrievalScope(uuid4(), uuid4())
     doc = Document(id="c1", page_content="开头。" * 100 + "不可进入截断上下文的尾部",
                    metadata=dict(tenant_id=str(scope.tenant_id), knowledge_base_id=str(scope.knowledge_base_id),

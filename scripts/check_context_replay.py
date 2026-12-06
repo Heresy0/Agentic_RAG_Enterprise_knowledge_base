@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 from langchain_core.documents import Document
 from backend.app.documents.policy_metadata import policy_label
 from backend.app.evaluation.metrics import evidence_metrics
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.context.builder import ContextBuilder
 from scripts.evaluate_answers import load_dataset
 
 

@@ -1,3 +1,4 @@
+# 定义适配器与主应用共享的工单字段、问答输入和选版规则。工单源记录由 WorkOrderRecord 表示。
 """Versioned work-order contracts; no connectors, authorization grants or model calls.
 
 Source facts and client questions are different types. Validation preserves date
@@ -99,6 +100,7 @@ class WorkOrderRecord(Contract):
         return canonical_digest(self.model_dump(mode="json"))
 
 
+# 包装单次回源结果。来源修订标识上游版本，内容指纹和采集、复核时间供后续比对。
 class WorkOrderContext(Contract):
     """A source record plus server-generated observation metadata."""
     record: WorkOrderRecord

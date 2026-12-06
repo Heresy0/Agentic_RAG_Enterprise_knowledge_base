@@ -81,7 +81,7 @@ def load_source_configs(path: Path, environ=None) -> dict[UUID, MESSourceConfig]
                 **spec.model_dump(exclude={"token_env"}), token=environ[spec.token_env]))
         return configs
     except (ValueError, KeyError, OSError):
-        # Never propagate Pydantic's input dictionary or a source credential.
+        # 只返回安全的错误信息，避免透传 Pydantic 输入字典和来源凭据。
         raise MESConfigurationError("MES源配置无效或凭据未配置。") from None
 
 

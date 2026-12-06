@@ -8,7 +8,7 @@ from test_manufacturing_m3_api import harness, ask
 from test_evidence_coordinator import setup as agent_setup, collect
 from test_evidence_feedback import setup as feedback_setup, execute as feedback, outcome
 from backend.app.db.quality_models import QARun
-from backend.app.knowledge.milvus_store import VectorStoreUnavailable
+from backend.app.knowledge.retrieval.milvus_store import VectorStoreUnavailable
 from backend.app.manufacturing.scope import ManufacturingScopeChanged
 from backend.app.security.authorization import AuthorizationDenied
 

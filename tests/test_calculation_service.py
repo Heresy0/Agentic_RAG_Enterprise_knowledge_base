@@ -1,10 +1,10 @@
 import pytest
 from pydantic import ValidationError
 
-from backend.app.knowledge.answer_models import AnswerClaim, AnswerDraft, CalculationOperand, CalculationRequest
-from backend.app.knowledge.answer_validation import AnswerValidator
-from backend.app.knowledge.calculation_service import CalculationError, compute
-from backend.app.knowledge.context_builder import ContextBuilder
+from backend.app.knowledge.answer.models import AnswerClaim, AnswerDraft, CalculationOperand, CalculationRequest
+from backend.app.knowledge.answer.validation import AnswerValidator
+from backend.app.knowledge.answer.calculation_service import CalculationError, compute
+from backend.app.knowledge.context.builder import ContextBuilder
 from langchain_core.documents import Document
 
 QUESTION = "Webhook首次于18:00:00立即失败，之后也立即失败，无Retry-After、忽略传输耗时，按默认间隔第6次投递何时发生？"

@@ -11,7 +11,7 @@ from prometheus_client import (
     generate_latest,
 )
 
-from ..knowledge.answer_models import AnswerTimings
+from ..knowledge.answer.models import AnswerTimings
 from .indexing_observability_service import (
     IndexingHealthSnapshot,
 )
@@ -221,6 +221,7 @@ async def observe_http_request(
         status_code = response.status_code
         return response
     finally:
+        # 使用路由模板聚合指标，路径参数中的文档或会话 ID 不进入标签。
         route = request.scope.get("route")
         route_path = getattr(route, "path", "unmatched")
         method = request.method

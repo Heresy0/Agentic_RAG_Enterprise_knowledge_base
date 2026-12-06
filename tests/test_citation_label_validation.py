@@ -2,7 +2,7 @@
 import pytest
 
 from test_answer_validation import make_context, make_answerable_draft, validate
-from backend.app.knowledge.answer_validation import without_bound_citation_labels
+from backend.app.knowledge.answer.validation import without_bound_citation_labels
 
 
 @pytest.mark.parametrize("label", ["资料1", "[资料1]", "【资料1】"])

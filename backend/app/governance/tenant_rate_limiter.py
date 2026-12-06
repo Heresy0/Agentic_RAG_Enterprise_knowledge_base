@@ -5,6 +5,7 @@ from redis import Redis
 from redis.exceptions import RedisError
 
 
+# 以 Redis 时间统一多个实例的计量窗口，清理、判额和记账在同一个脚本中原子执行。
 SLIDING_WINDOW_SCRIPT = """
 local window_ms = tonumber(ARGV[1])
 local limit = tonumber(ARGV[2])
@@ -117,6 +118,7 @@ class RateLimiterUnavailable(RuntimeError):
     """Redis 无法完成限流判断。"""
 
 
+# 按租户和业务资源统计滑动窗口内已接纳的请求，返回本次放行决定、剩余额度和重置时间。
 class TenantRateLimiter:
     def __init__(
         self,

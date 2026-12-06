@@ -35,11 +35,11 @@ def main(argv=None):
     from backend.app.evaluation.runner import verified_principal, token_from_environment
     from backend.app.evaluation.trace import capture_trace, record_documents
     from backend.app.knowledge.answer_service import AnswerService
-    from backend.app.knowledge.context_builder import ContextBuilder
+    from backend.app.knowledge.context.builder import ContextBuilder
     from backend.app.knowledge.evidence_coordinator import CollectedEvidence
-    from backend.app.knowledge.milvus_retriever import stored_chunk_to_document
-    from backend.app.knowledge.chunk_repository import ChunkRepository
-    from backend.app.knowledge.parent_context_selection import BudgetedParentSelector
+    from backend.app.knowledge.retrieval.milvus_retriever import stored_chunk_to_document
+    from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
+    from backend.app.knowledge.context.parent_selection import BudgetedParentSelector
     from backend.app.knowledge.retrieval_service import RetrievalService
     from backend.app.model_usage import usage_context, parse_prices
     from backend.app.security.authorization import AuthorizationService
