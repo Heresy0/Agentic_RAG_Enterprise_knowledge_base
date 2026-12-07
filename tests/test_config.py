@@ -1,3 +1,8 @@
+import asyncio
+import json
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
 import pytest
 
 from backend.app.config import Settings
@@ -28,6 +33,7 @@ def application_environment(monkeypatch):
     for name in ("DEEPSEEK_MODEL", "DEEPSEEK_BASE_URL", "DEEPSEEK_API_KEY", "OSS_REGION", "OSS_ENDPOINT",
                  "OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET", "OSS_BUCKET"):
         monkeypatch.delenv(name, raising=False)
+    return active
 
 
 def test_settings_only_require_active_rag_services(application_environment):
@@ -35,6 +41,71 @@ def test_settings_only_require_active_rag_services(application_environment):
     assert settings.chat_model == "test-chat"
     assert settings.embedding_model == "test-embedding"
     assert not hasattr(settings, "summary_model") and not hasattr(settings, "database_path")
+
+
+def test_workspace_settings_use_only_their_mapping(application_environment, tmp_path):
+    erp_environment = {**application_environment, "OIDC_AUDIENCE": "erp-api",
+                       "DOCUMENT_STORAGE_URI_ROOT": str(tmp_path / "originals"),
+                       "DOCUMENT_LIST_CACHE_REDIS_URL": "redis://cache.test/0",
+                       "DOCUMENT_LIST_CACHE_NAMESPACE": "erp"}
+    erp = Settings(environ=erp_environment)
+    mes = Settings(environ={**application_environment, "OIDC_AUDIENCE": "mes-api"})
+
+    erp_environment["OIDC_AUDIENCE"] = "replacement-api"
+    assert erp.oidc_audience == erp.environ["OIDC_AUDIENCE"] == "erp-api"
+    assert erp.document_storage_uri_root == tmp_path / "originals"
+    assert erp.document_list_cache_redis_url == "redis://cache.test/0"
+    assert erp.document_list_cache_namespace == "erp"
+    assert mes.oidc_audience == "mes-api" and mes.document_storage_uri_root is None
+    assert not mes.document_list_cache_redis_url
+    assert Settings().oidc_audience == "test-api"
+
+    del erp_environment["DATABASE_URL"]
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        Settings(environ=erp_environment)
+
+
+def test_workspace_factory_uses_injected_settings_and_can_leave_logging_to_parent(application_environment, monkeypatch):
+    from backend.app import main
+
+    @asynccontextmanager
+    async def lifespan(app, *, settings, configure_logging):
+        app.state.settings = settings
+        assert not configure_logging
+        yield
+
+    monkeypatch.setattr(main, "lifespan", lifespan)
+    first = Settings(environ={**application_environment, "OIDC_AUDIENCE": "erp-api"})
+    second = Settings(environ={**application_environment, "OIDC_AUDIENCE": "mes-api"})
+    erp = main.create_app(first, configure_logging=False)
+    mes = main.create_app(second, configure_logging=False)
+
+    async def check():
+        async with erp.router.lifespan_context(erp), mes.router.lifespan_context(mes):
+            assert erp.state.settings is first
+            assert mes.state.settings is second
+
+    asyncio.run(check())
+
+
+def test_evaluation_source_reloads_credentials_from_its_workspace(application_environment, monkeypatch, tmp_path):
+    from backend.app.manufacturing.evaluation_sources import EvaluationSources
+
+    tenant = uuid4()
+    source = {"tenant_id": str(tenant), "source_system_id": "erp", "base_url": "http://localhost:8080",
+              "allowed_plants": ["plant-a"], "token_env": "TEST_SOURCE_TOKEN"}
+    sources_path = tmp_path / "sources.json"
+    sources_path.write_text(json.dumps({"schema_version": "mes-sources-v1", "sources": [source]}), encoding="utf-8")
+    registry_path = tmp_path / "registry.json"
+    registry_path.write_text(json.dumps({"schema_version": "manufacturing-evaluation-registry-v1", "active": [{
+        "tenant_id": str(tenant), "source_system_id": "erp", "fixture_version": "release-a", "fixture_sha256": "a" * 64,
+    }]}), encoding="utf-8")
+    monkeypatch.setenv("TEST_SOURCE_TOKEN", "another-workspace-token-" * 2)
+    settings = Settings(environ={**application_environment, "MANUFACTURING_SOURCES_FILE": str(sources_path),
+                                 "MANUFACTURING_EVALUATION_REGISTRY": str(registry_path), "TEST_SOURCE_TOKEN": "erp-token-" * 4})
+
+    config, _ = EvaluationSources(settings).registered(tenant)
+    assert config.token.get_secret_value() == "erp-token-" * 4
 
 
 def test_qa_snapshots_can_be_disabled_and_reject_invalid_configuration(application_environment, monkeypatch):

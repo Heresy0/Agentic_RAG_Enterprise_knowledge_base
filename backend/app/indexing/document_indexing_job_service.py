@@ -15,6 +15,7 @@ from ..audit_service import (
     log_committed_audit_event,
 )
 from ..security.retrieval_scope import RetrievalScope
+from ..worker_routes import worker_scope_filter
 
 
 ACTIVE_STATUSES = (
@@ -54,6 +55,7 @@ class DocumentIndexingJobService:
         *,
         session: Session,
         retry_delay_seconds: float = 30,
+        scopes: frozenset[tuple[UUID, UUID]] | None = None,
     ) -> None:
         if retry_delay_seconds < 0:
             raise ValueError(
@@ -61,6 +63,7 @@ class DocumentIndexingJobService:
             )
 
         self._session = session
+        self._scopes = scopes
         self._retry_delay = timedelta(
             seconds=retry_delay_seconds
         )
@@ -225,6 +228,7 @@ class DocumentIndexingJobService:
                     <= now,
                     DocumentIndexingJob.attempt_count
                     < DocumentIndexingJob.max_attempts,
+                    worker_scope_filter(DocumentIndexingJob, self._scopes),
                 )
                 .order_by(
                     DocumentIndexingJob.available_at,
@@ -584,6 +588,7 @@ class DocumentIndexingJobService:
                     == "running",
                     DocumentIndexingJob.started_at
                     <= stale_before,
+                    worker_scope_filter(DocumentIndexingJob, self._scopes),
                 )
                 .order_by(
                     DocumentIndexingJob.started_at,

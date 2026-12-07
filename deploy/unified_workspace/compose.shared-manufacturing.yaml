@@ -14,6 +14,7 @@ services:
     environment:
       DOCUMENT_STORAGE_DIR: /app/data/documents
       MILVUS_WORKER_TOKEN_FILE: /run/secrets/erp_worker_token
+      VECTOR_SYNC_ENABLED: "true"
       VECTOR_SYNC_DELETE_ENABLED: "true"
     command: [python, scripts/run_indexing_worker.py]
     volumes:

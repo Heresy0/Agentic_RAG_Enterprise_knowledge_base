@@ -2,10 +2,12 @@
 set -euo pipefail
 
 readonly repository='ghcr.io/heresy0/enterprise-knowledge-tokyo'
+readonly vector_repository='ghcr.io/heresy0/sopilot-vector-sync-worker'
 
 if [[ ${GITHUB_REF:-} != refs/heads/release/tokyo ||
       ! ${GITHUB_SHA:-} =~ ^[a-f0-9]{40}$ ||
-      ! ${IMAGE_DIGEST:-} =~ ^sha256:[a-f0-9]{64}$ ]]; then
+      ! ${IMAGE_DIGEST:-} =~ ^sha256:[a-f0-9]{64}$ ||
+      ! ${VECTOR_IMAGE_DIGEST:-} =~ ^sha256:[a-f0-9]{64}$ ]]; then
   printf 'The approved release commit or image digest is invalid.\n' >&2
   exit 1
 fi
@@ -40,7 +42,8 @@ if [[ "$current_commit" != "$GITHUB_SHA" ]]; then
 fi
 unset GH_TOKEN
 
-printf '{"image":"%s@%s","revision":"%s"}\n' "$repository" "$IMAGE_DIGEST" "$GITHUB_SHA" |
+printf '{"api_image":"%s@%s","vector_image":"%s@%s","revision":"%s"}\n' \
+  "$repository" "$IMAGE_DIGEST" "$vector_repository" "$VECTOR_IMAGE_DIGEST" "$GITHUB_SHA" |
   ssh -F /dev/null -T -i "$private_key" \
     -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
     -o UserKnownHostsFile="$known_hosts" -o GlobalKnownHostsFile=/dev/null \

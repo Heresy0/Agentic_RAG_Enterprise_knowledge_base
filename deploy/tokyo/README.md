@@ -1,36 +1,31 @@
-# 东京生产发布
+# 东京单 API 与 Worker 生产发布
 
-`release/tokyo` 的每次更新先跑 CI，成功后推送候选镜像。`production-tokyo` 审批页对应同一次运行的提交和镜像摘要。批准后，作业检查该提交仍是发布分支的最新提交，再把候选作业输出的 `sha256` 摘要和提交 SHA 交给东京部署程序。
+主线 `7c7b400` 的 CI 文件保留原有检查并加入 `workflow_call`。发布分支对同一提交先运行 CI，成功后将 Python API／索引 Worker 和 Go 向量 Worker 的 `linux/amd64` 镜像推送到 GHCR。`production-tokyo` 审批摘要展示两个镜像和提交。SSH 只接收该次运行的两个摘要，发布分支已前移时作业停止。
 
-## 启用部署接入
+## 东京主机接入
 
-生产主机的接入配置单独安装。GitHub 作业在接入配置缺失时退出，SSH 连接也要求预先核验的主机密钥。
+主机固定命令使用同一版本 |
+| `test_apply_release.py` | 替换 `tests/test_tokyo_apply_release.py` 中的旧三 API 测试，`HELPER` 指向仓库 `deploy/tokyo/apply_release.py` |
+| `test_request_release.py` | `tests/test_tokyo_request_release.py`，`ROOT` 指向仓库根目录 |
 
-1. 在东京将 `apply_release.py` 以 `root:root`、`0755` 安装到 `/usr/local/sbin/sopilot-tokyo-deploy`。创建 root 所有且仅 root 可写的 `/etc/sopilot-tokyo-deploy.json`。
+主机固定命令使用 `tokyo-single-api` 的 `unified` 服务和 `tokyo-routed-workers` 的 `index`、`vector-sync` 服务。它沿用现有 Caddy 和文档列表缓存。API Compose JSON 只替换 `services.unified.image`，Worker `compose.env` 只替换 `TOKYO_INDEX_IMAGE`、`TOKYO_VECTOR_IMAGE`。根所有的 `/etc/sopilot-tokyo-deploy.json` 提供下列实际路径。
 
-   ```json
-   {
-     "project_dir": "/absolute/path/to/current/preview",
-     "project_name": "existing-compose-project"
-   }
-   ```
+```json
+{
+  "api_project_dir": "/absolute/path/to/running/single-api/project",
+  "api_compose_file": "/absolute/path/to/running/single-api/project/runtime/compose.json",
+  "worker_project_dir": "/absolute/path/to/running/routed-workers/project",
+  "worker_compose_file": "/absolute/path/to/running/routed-workers/project/compose.yaml",
+  "worker_env_file": "/absolute/path/to/running/routed-workers/project/private/compose.env",
+  "worker_mounts_file": "/absolute/path/to/running/routed-workers/project/private/mounts.json",
+  "worker_routes_file": "/absolute/path/to/running/routed-workers/project/private/routes.json"
+}
+```
 
-   填写正在运行的 Compose 项目目录和项目名。目录中使用现有的 `compose.yaml` 和 `compose.env`。生产主机需要可拉取 GHCR 候选镜像。私有包使用只读拉取凭据。
+发布环境仅允许 `release/tokyo`，由 `Heresy0` 审批并禁止管理员绕过。启用 SSH 时使用专用非 root `sopilot-deploy` 账号和固定 `sudo -n /usr/local/sbin/sopilot-tokyo-deploy` 命令。先核对主机配置和现网 Compose 标签，再配置环境变量 `TOKYO_DEPLOY_SSH_HOST`、`TOKYO_DEPLOY_SSH_USER` 与机密 `TOKYO_DEPLOY_SSH_PRIVATE_KEY`、`TOKYO_DEPLOY_SSH_KNOWN_HOSTS`。镜像仓库若需认证，给主机单独配置只读拉取凭据。
 
-2. 为专用非 root SSH 账号安装部署密钥，通过 `authorized_keys` 将其限制为固定命令。使用 `visudo` 配置仅允许无参数运行这个程序的规则。示例账号为 `sopilot-deploy`。
+## 验证
 
-   ```text
-   restrict,command="sudo -n /usr/local/sbin/sopilot-tokyo-deploy" ssh-ed25519 <deployment-public-key>
-   ```
+在仓库根目录运行 `python -m pytest tests/test_tokyo_apply_release.py tests/test_tokyo_request_release.py -q`。测试模拟 Docker、SSH、就绪和指标接口，不访问实际服务。真实部署经过 GitHub 人工审批后执行。新版本健康检查涵盖三个工作区 `/health/ready` 和每条启用路由的新鲜 Go Worker 成功轮询指标。
 
-   ```sudoers
-   sopilot-deploy ALL=(root) NOPASSWD: /usr/local/sbin/sopilot-tokyo-deploy ""
-   ```
-
-3. 在 GitHub 的 `production-tokyo` 环境配置变量 `TOKYO_DEPLOY_SSH_HOST`、`TOKYO_DEPLOY_SSH_USER`，以及机密 `TOKYO_DEPLOY_SSH_PRIVATE_KEY`、`TOKYO_DEPLOY_SSH_KNOWN_HOSTS`。使用专用密钥和从可信渠道核验的主机密钥记录。现有管理员密钥继续用于独立运维。
-
-## 部署范围
-
-部署程序仅通过现有 Compose 项目更新 `knowledge`、`erp`、`mes`，沿用网关和依赖。检查三个容器的实际镜像和就绪接口后，才将新摘要写入 `compose.env` 的 `UNIFIED_IMAGE`。切换失败时按原摘要恢复三个应用服务。该程序不执行数据库迁移、向量索引或数据卷操作。
-
-若主机断电等中断导致运行镜像和 `compose.env` 不一致，下一次部署会停止并报告差异，由运维核对实际运行状态后再继续。
+发布程序在切换前保存 root 专属的原配置副本，可用于主机断电等中断后的人工核验和恢复。重建后的容器 ID 会变化，回退核对的是原配置字节、原镜像 ID 及就绪状态。

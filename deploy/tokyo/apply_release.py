@@ -1,363 +1,488 @@
-#!/usr/bin/python3
-"""Apply an approved application image to Tokyo's existing Compose project."""
+#!/usr/bin/env python3
+"""Apply the approved immutable Tokyo API and routed-worker images."""
 
+from dataclasses import dataclass, fields
+import hashlib
 import json
+import math
 import os
+from pathlib import Path
 import re
 import signal
 import stat
 import subprocess
 import sys
 import tempfile
-from contextlib import contextmanager
-from dataclasses import dataclass
-from http.client import HTTPConnection, HTTPException
-from pathlib import Path
+import time
+from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 
 CONFIG_PATH = Path("/etc/sopilot-tokyo-deploy.json")
-APPLICATIONS = ("knowledge", "erp", "mes")
-SERVICE_NAMES = (*APPLICATIONS, "gateway")
-READINESS_PATHS = ("/health/ready", "/erp/health/ready", "/mes/health/ready")
-DOCUMENT_PATH = "/app/data/documents"
-REPOSITORY = "ghcr.io/heresy0/enterprise-knowledge-tokyo"
-IMAGE_ID = re.compile(r"sha256:[a-f0-9]{64}")
-IMAGE_REFERENCE = re.compile(re.escape(REPOSITORY) + r"@sha256:[a-f0-9]{64}")
-REVISION = re.compile(r"[a-f0-9]{40}")
-IMAGE_SETTING = re.compile(rb"(?m)^UNIFIED_IMAGE=([^\r\n]*)\r?$")
-DOCKER_ENV = {"HOME": "/root", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
-INTERRUPT_SIGNALS = (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", signal.SIGTERM))
-
-
-class DeploymentError(RuntimeError):
-    """A failure whose message is safe to display in the release job."""
-
-
-@dataclass(frozen=True)
-class DeploymentConfig:
-    project_dir: Path
-    project_name: str
-
-    @property
-    def compose_file(self):
-        return self.project_dir / "compose.yaml"
-
-    @property
-    def env_file(self):
-        return self.project_dir / "compose.env"
+LOCK_PATH = Path("/run/lock/sopilot-tokyo-deploy.lock")
+API_PROJECT = "tokyo-single-api"
+WORKER_PROJECT = "tokyo-routed-workers"
+API = "tokyo-single-api-unified-1"
+INDEX = "tokyo-routed-workers-index-1"
+VECTOR = "tokyo-routed-workers-vector-sync-1"
+GATEWAY = "sopilot-preview-20261122-gateway-1"
+CACHE = "tokyo-single-api-document-list-cache-1"
+TARGETS = (API, INDEX, VECTOR)
+PROXIES = ("nginx.service", "xray.service")
+API_REPO = "ghcr.io/heresy0/enterprise-knowledge-tokyo"
+VECTOR_REPO = "ghcr.io/heresy0/sopilot-vector-sync-worker"
+DIGEST = r"sha256:[0-9a-f]{64}"
+OLD_IMAGE = re.compile(rf"(?:[a-z0-9][a-z0-9._:/-]*@)?{DIGEST}")
+WORKER_IMAGES = ("TOKYO_INDEX_IMAGE", "TOKYO_VECTOR_IMAGE")
+ROUTE_NAME = re.compile(r"[A-Za-z0-9_-]{1,40}")
+PROM_POLL = re.compile(rb'^enterprise_vector_sync_worker_last_successful_poll_timestamp_seconds\{route="([A-Za-z0-9_-]+)"\}[ \t]+([^\r\n ]+)$', re.M)
+ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root"}
 
 
 @dataclass(frozen=True)
-class Container:
-    container_id: str
-    image: str
-    image_id: str
-    mounts: tuple
+class Config:
+    api_project_dir: Path
+    api_compose_file: Path
+    worker_project_dir: Path
+    worker_compose_file: Path
+    worker_env_file: Path
+    worker_mounts_file: Path
+    worker_routes_file: Path
+
+
+@dataclass(frozen=True)
+class Release:
+    api_image: str
+    vector_image: str
+    revision: str
+
+
+def require(value, message):
+    if not value:
+        raise RuntimeError(message)
 
 
 def json_object(payload):
-    def unique_fields(pairs):
+    def unique(pairs):
         result = {}
         for key, value in pairs:
-            if key in result:
-                raise ValueError("Duplicate JSON key")
+            require(key not in result, "Duplicate JSON key")
             result[key] = value
         return result
 
-    return json.loads(payload, object_pairs_hook=unique_fields)
-
-
-def parse_release(payload):
     try:
-        fields = json_object(payload) if len(payload) <= 1024 else None
-        if not isinstance(fields, dict) or fields.keys() != {"image", "revision"}:
-            raise ValueError
-        image, revision = fields["image"], fields["revision"]
-        if not IMAGE_REFERENCE.fullmatch(image) or not REVISION.fullmatch(revision):
-            raise ValueError
-    except (ValueError, TypeError, RecursionError):
-        raise DeploymentError("Expected an immutable Tokyo image and its 40-character revision") from None
-    return image, revision
-
-
-def validate_path(path, expected_type):
-    info = path.lstat()
-    if not expected_type(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
-        raise DeploymentError("Deployment paths must be root-owned and not writable by group or others")
-
-
-def load_config(path=CONFIG_PATH):
-    validate_path(path, stat.S_ISREG)
-    try:
-        fields = json_object(path.read_bytes())
-        if not isinstance(fields, dict) or fields.keys() != {"project_dir", "project_name"}:
-            raise ValueError
-        project_dir = Path(fields["project_dir"])
-        name = fields["project_name"]
-        if not project_dir.is_absolute() or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name):
-            raise ValueError
-    except (ValueError, TypeError, RecursionError):
-        raise DeploymentError("Invalid Tokyo deployment configuration") from None
-    for directory in (*reversed(project_dir.parents), project_dir):
-        validate_path(directory, stat.S_ISDIR)
-    config = DeploymentConfig(project_dir, name)
-    for file in (config.compose_file, config.env_file):
-        validate_path(file, stat.S_ISREG)
-    return config
-
-
-@contextmanager
-def locked_project(config):
-    import fcntl
-
-    lock_path = config.project_dir / ".sopilot-release.lock"
-    descriptor = os.open(lock_path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    try:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise DeploymentError("Another Tokyo release holds the deployment lock") from None
-        yield
-    finally:
-        os.close(descriptor)
-
-
-def docker(*args, timeout=25, environment=None):
-    try:
-        completed = subprocess.run(
-            ["/usr/bin/docker", "--host", "unix:///var/run/docker.sock", *args],
-            check=True,
-            timeout=timeout,
-            env=DOCKER_ENV if environment is None else environment,
-            capture_output=True,
-            text=True,
-        )
-    except subprocess.TimeoutExpired:
-        raise DeploymentError("Docker command timed out") from None
-    except (OSError, subprocess.CalledProcessError):
-        raise DeploymentError("Docker command failed") from None
-    return completed.stdout.strip()
-
-
-def compose(config, *args, image=None, timeout=25):
-    environment = DOCKER_ENV.copy()
-    if image is not None:
-        environment["UNIFIED_IMAGE"] = image
-    return docker(
-        "compose", "--project-directory", str(config.project_dir), "--project-name", config.project_name,
-        "--env-file", str(config.env_file), "-f", str(config.compose_file), *args,
-        timeout=timeout, environment=environment,
-    )
-
-
-def snapshot(config):
-    inspect_fields = "\n".join((
-        "{{json .Config.Image}}", "{{json .Image}}", "{{json .State.Status}}",
-        "{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}}", "{{json .Mounts}}",
-        '{{json (index .Config.Labels "com.docker.compose.project")}}',
-        '{{json (index .Config.Labels "com.docker.compose.service")}}',
-        '{{json (index .Config.Labels "com.docker.compose.project.working_dir")}}',
-        '{{json (index .Config.Labels "com.docker.compose.project.config_files")}}',
-    ))
-    result = {}
-    for service in SERVICE_NAMES:
-        container_id = compose(config, "ps", "--all", "--quiet", service)
-        if not re.fullmatch(r"[a-f0-9]{12,64}", container_id):
-            raise DeploymentError(f"Expected exactly one existing container for {service}")
-        output = docker("container", "inspect", "--format", inspect_fields, container_id)
-        image, image_id, state, health, mounts, project, label, directory, files = map(json.loads, output.splitlines())
-        if (project, label, directory, files) != (
-            config.project_name, service, str(config.project_dir), str(config.compose_file)
-        ):
-            raise DeploymentError(f"Compose identity differs for {service}")
-        if state != "running" or (service in APPLICATIONS and health != "healthy"):
-            raise DeploymentError(f"Container is not ready for {service}")
-        if service in APPLICATIONS and not any(
-            mount["Type"] == "volume" and mount["Destination"] == DOCUMENT_PATH and mount.get("Name")
-            for mount in mounts
-        ):
-            raise DeploymentError(f"Expected the existing document volume for {service}")
-        mount_state = tuple(sorted(json.dumps(mount, sort_keys=True) for mount in mounts))
-        result[service] = Container(container_id, image, image_id, mount_state)
+        result = json.loads(payload, object_pairs_hook=unique)
+    except (UnicodeError, ValueError, RecursionError):
+        raise RuntimeError("Invalid JSON object") from None
+    require(isinstance(result, dict), "Expected a JSON object")
     return result
 
 
-def inspect_image(image):
-    output = docker(
-        "image", "inspect", "--format",
-        '{{.Id}} {{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}', image,
-    ).split()
-    if len(output) != 3 or not IMAGE_ID.fullmatch(output[0]):
-        raise DeploymentError("Could not verify the local image metadata")
-    return tuple(output)
+def parse_release(payload):
+    require(0 < len(payload) <= 1024, "Invalid release request length")
+    values = json_object(payload)
+    require(set(values) == {"api_image", "vector_image", "revision"}
+            and all(isinstance(value, str) for value in values.values()), "Unexpected release request fields")
+    require(re.fullmatch(re.escape(API_REPO) + "@" + DIGEST, values["api_image"])
+            and re.fullmatch(re.escape(VECTOR_REPO) + "@" + DIGEST, values["vector_image"])
+            and re.fullmatch(r"[0-9a-f]{40}", values["revision"]), "Invalid image digest or source revision")
+    return Release(**values)
 
 
-def check_ready():
-    for path in READINESS_PATHS:
-        connection = HTTPConnection("127.0.0.1", 8000, timeout=8)
-        try:
-            connection.request("GET", path)
-            response = connection.getresponse()
-            payload = json.loads(response.read(8192))
-            if response.status != 200 or not isinstance(payload, dict) or payload.get("status") != "ok" or any(
-                payload.get(key) != "up" for key in ("database", "redis", "milvus")
-            ):
-                raise DeploymentError(f"Tokyo readiness check failed for {path}")
-        except (OSError, HTTPException, ValueError):
-            raise DeploymentError(f"Tokyo readiness check failed for {path}") from None
-        finally:
-            connection.close()
-
-
-def apply_image(config, image):
-    compose(
-        config, "up", "--detach", "--no-deps", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "180",
-        *APPLICATIONS,
-        image=image,
-        timeout=210,
-    )
-
-
-def verify_compose_image(config, image, *, overridden=False):
-    output = compose(config, "config", "--images", *APPLICATIONS, image=image if overridden else None)
-    if set(output.splitlines()) != {image}:
-        raise DeploymentError("The Compose application images do not resolve to the expected digest")
-
-
-def verify_document_volumes(config, baseline, image):
+def replace_api_image(raw, image):
+    model = json_object(raw)
     try:
-        model = json.loads(compose(config, "config", "--format", "json", *APPLICATIONS, image=image))
-        for service in APPLICATIONS:
-            planned, = (mount for mount in model["services"][service]["volumes"] if mount["target"] == DOCUMENT_PATH)
-            mounted, = (mount for mount in map(json.loads, baseline[service].mounts) if mount["Destination"] == DOCUMENT_PATH)
-            volume = model["volumes"][planned["source"]]
-            planned_writable = not planned.get("read_only", False)
-            if (
-                planned["type"] != "volume" or mounted["Type"] != "volume" or volume.get("external") is not True
-                or volume["name"] != mounted["Name"] or planned_writable != mounted["RW"]
-            ):
-                raise DeploymentError(f"Compose would change the existing document volume for {service}")
-    except (KeyError, TypeError, ValueError, AttributeError):
-        raise DeploymentError("Could not match the planned document volumes to their running external volumes") from None
+        old = model["services"]["unified"]["image"]
+    except (KeyError, TypeError):
+        raise RuntimeError("Missing unified service image") from None
+    require(isinstance(old, str) and OLD_IMAGE.fullmatch(old), "Current API image is not pinned")
+    matcher = re.compile(rb'("image"[ \t\r\n]*:[ \t\r\n]*)' + re.escape(json.dumps(old).encode()))
+    changed, count = matcher.subn(lambda match: match[1] + json.dumps(image).encode(), raw)
+    model["services"]["unified"]["image"] = image
+    require(count == 1 and json_object(changed) == model, "The API image field is not uniquely editable")
+    return changed, old
 
 
-def verify_runtime(config, baseline, image, image_id):
-    current = snapshot(config)
-    if current["gateway"] != baseline["gateway"]:
-        raise DeploymentError("The existing Tokyo gateway changed during the release")
-    for service in APPLICATIONS:
-        app = current[service]
-        if (app.image, app.image_id, app.mounts) != (image, image_id, baseline[service].mounts):
-            raise DeploymentError(f"Image or existing mounts do not match for {service}")
-    check_ready()
+def replace_worker_images(raw, api_image, vector_image):
+    old = {}
+    for key, proposed in zip(WORKER_IMAGES, (api_image, vector_image), strict=True):
+        encoded = key.encode()
+        pattern = re.compile(rb"(?m)^[ \t]*(?:export[ \t]+)?" + encoded + rb"[ \t]*=[^\r\n]*")
+        matches = list(pattern.finditer(raw))
+        require(len(matches) == 1 and matches[0][0].startswith(encoded + b"="), "Worker image field is missing or duplicated")
+        entry = matches[0]
+        try:
+            current = entry[0][len(encoded) + 1:].decode("ascii")
+        except UnicodeError:
+            raise RuntimeError("Invalid current Worker image") from None
+        require(OLD_IMAGE.fullmatch(current), "Current Worker image is not pinned")
+        old[key] = current
+        raw = raw[:entry.start()] + encoded + b"=" + proposed.encode() + raw[entry.end():]
+    return raw, old
+
+
+def enabled_routes(raw):
+    payload = json_object(raw)
+    routes = payload.get("routes")
+    require(isinstance(routes, list) and routes, "Worker route manifest is empty or invalid")
+    names, enabled = set(), set()
+    for row in routes:
+        require(isinstance(row, dict) and isinstance(row.get("name"), str), "Invalid Worker route")
+        name, active = row["name"], row.get("index_enabled", True)
+        require(ROUTE_NAME.fullmatch(name) and name not in names and isinstance(active, bool), "Invalid or duplicate Worker route")
+        names.add(name)
+        if active:
+            enabled.add(name)
+    require(enabled, "No Worker route is enabled")
+    return enabled
+
+
+def fresh_vector_routes(metrics, routes, started_at, now=None):
+    values = {}
+    now = time.time() if now is None else now
+    for match in PROM_POLL.finditer(metrics):
+        name = match[1].decode("ascii")
+        if name in values:
+            return False
+        try:
+            timestamp = float(match[2])
+        except ValueError:
+            return False
+        if not math.isfinite(timestamp):
+            return False
+        values[name] = timestamp
+    return bool(routes) and set(values) == routes and all(started_at <= value <= now + 2 for value in values.values())
+
+
+def checked_path(path, *, directory=False, private=False):
+    require(path.is_absolute() and path.resolve() == path, "Deployment paths must be absolute and free of symlinks")
+    info = path.lstat()
+    for parent in path.parents:
+        parent_info = parent.stat()
+        require(parent_info.st_uid == 0 and not parent_info.st_mode & 0o022, "Unsafe deployment path parent")
+    require((stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
+            and info.st_uid == 0 and not info.st_mode & (0o077 if private else 0o022), "Unsafe deployment path")
+    return info
+
+
+def load_config(path=CONFIG_PATH):
+    info = checked_path(path, private=True)
+    require(info.st_size <= 4096, "Deployment config is too large")
+    payload = json_object(path.read_bytes())
+    require(set(payload) == {field.name for field in fields(Config)} and
+            all(isinstance(value, str) and value for value in payload.values()), "Unexpected deployment config fields")
+    config = Config(**{key: Path(value) for key, value in payload.items()})
+    for base, paths in (
+        (config.api_project_dir, (config.api_compose_file,)),
+        (config.worker_project_dir, (config.worker_compose_file, config.worker_env_file,
+                                    config.worker_mounts_file, config.worker_routes_file)),
+    ):
+        checked_path(base, directory=True)
+        for item in paths:
+            checked_path(item)
+            require(item.is_relative_to(base), "Deployment config points outside its reviewed project directory")
+    require(config.api_project_dir != config.worker_project_dir, "API and Worker projects must be disjoint")
+    return config
 
 
 def atomic_replace(path, expected, replacement):
-    metadata = path.stat()
-    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".sopilot-compose-", delete=False) as draft:
-        temporary = Path(draft.name)
+    info = checked_path(path)
+    require(path.read_bytes() == expected, "A deployment settings file changed concurrently")
+    if expected == replacement:
+        return
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".sopilot-release-", delete=False) as file:
+        staged = Path(file.name)
         try:
-            draft.write(replacement)
-            draft.flush()
-            if hasattr(os, "fchown"):
-                os.fchown(draft.fileno(), metadata.st_uid, metadata.st_gid)
-            os.chmod(temporary, stat.S_IMODE(metadata.st_mode))
-            os.fsync(draft.fileno())
-            draft.close()
-            if path.read_bytes() != expected:
-                raise DeploymentError("compose.env changed during the release")
-            os.replace(temporary, path)
-        finally:
-            temporary.unlink(missing_ok=True)
-
-
-def deploy(config, image, revision):
-    if not IMAGE_REFERENCE.fullmatch(image) or not REVISION.fullmatch(revision):
-        raise DeploymentError("Expected an immutable Tokyo image and its 40-character revision")
-
-    with locked_project(config):
-        raw_env = config.env_file.read_bytes()
-        settings = list(IMAGE_SETTING.finditer(raw_env))
-        if len(settings) != 1:
-            raise DeploymentError("Expected exactly one UNIFIED_IMAGE entry in compose.env")
-        setting = settings[0]
-        previous = setting[1].decode("ascii", errors="replace")
-        if not IMAGE_REFERENCE.fullmatch(previous):
-            raise DeploymentError("The current Compose image is not an immutable Tokyo image")
-        verify_compose_image(config, previous)
-        baseline = snapshot(config)
-        previous_id, previous_platform, _ = inspect_image(previous)
-        if previous_platform != "linux/amd64" or any(
-            (baseline[service].image, baseline[service].image_id) != (previous, previous_id)
-            for service in APPLICATIONS
-        ):
-            raise DeploymentError("The running images do not match the existing Compose image")
-        check_ready()
-
-        if image == previous:
-            if inspect_image(image)[2] != revision:
-                raise DeploymentError("The running image does not match the approved revision")
-            return False
-
-        docker("image", "pull", "--platform", "linux/amd64", image, timeout=240)
-        image_id, platform, source_revision = inspect_image(image)
-        if (platform, source_revision) != ("linux/amd64", revision):
-            raise DeploymentError("The pulled image does not match the approved revision and platform")
-        verify_compose_image(config, image, overridden=True)
-        verify_document_volumes(config, baseline, image)
-
-        replacement = raw_env[:setting.start(1)] + image.encode("ascii") + raw_env[setting.end(1):]
-        if config.env_file.read_bytes() != raw_env:
-            raise DeploymentError("compose.env changed before the release could start")
-        try:
-            apply_image(config, image)
-            verify_runtime(config, baseline, image, image_id)
-            atomic_replace(config.env_file, raw_env, replacement)
-            verify_compose_image(config, image)
-        except BaseException as release_error:
-            handlers = {sig: signal.signal(sig, signal.SIG_IGN) for sig in set(INTERRUPT_SIGNALS)}
+            file.write(replacement)
+            file.flush()
+            os.fchown(file.fileno(), info.st_uid, info.st_gid)
+            os.fchmod(file.fileno(), stat.S_IMODE(info.st_mode))
+            os.fsync(file.fileno())
+            staged.replace(path)
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
             try:
-                apply_image(config, previous)
-                verify_runtime(config, baseline, previous, previous_id)
-                current_env = config.env_file.read_bytes()
-                if current_env == replacement:
-                    atomic_replace(config.env_file, replacement, raw_env)
-                elif current_env != raw_env:
-                    raise DeploymentError("compose.env changed outside the release")
-                verify_compose_image(config, previous)
-            except BaseException:
-                raise DeploymentError("Automatic rollback could not be verified. Inspect the Tokyo project manually.") from None
+                os.fsync(directory)
             finally:
-                for sig, handler in handlers.items():
-                    signal.signal(sig, handler)
-            reason = str(release_error) if isinstance(release_error, DeploymentError) else "Release failed."
-            raise DeploymentError(f"{reason} The previous application image and readiness were restored.") from None
-        return True
+                os.close(directory)
+        finally:
+            staged.unlink(missing_ok=True)
 
 
-def interrupted(_signum, _frame):
-    raise InterruptedError
+def backup_config(config, old_api, old_workers, old_refs):
+    """Keep private original bytes for recovery after a process or power loss."""
+    folder = Path(tempfile.mkdtemp(prefix=".sopilot-release-recovery-", dir=config.api_project_dir))
+    summary = {"api_compose_file": str(config.api_compose_file), "worker_env_file": str(config.worker_env_file),
+               "images": old_refs}
+    for filename, data in (("api-compose.json", old_api), ("worker-compose.env", old_workers),
+                           ("receipt.json", json.dumps(summary).encode())):
+        fd = os.open(folder / filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    for path in (folder, config.api_project_dir):
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def execute(*args, timeout=45):
+    try:
+        result = subprocess.run(args, env=ENV, capture_output=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        raise RuntimeError(f"{args[0]} operation did not complete") from None
+    require(result.returncode == 0, f"{args[0]} operation failed ({result.returncode})")
+    return result.stdout
+
+
+def compose(config, project, *args, timeout=45):
+    if project == API_PROJECT:
+        directory, env_file = config.api_project_dir, "/dev/null"
+        files = ("-f", str(config.api_compose_file))
+    else:
+        require(project == WORKER_PROJECT, "Unexpected Compose project")
+        directory, env_file = config.worker_project_dir, config.worker_env_file
+        files = ("-f", str(config.worker_compose_file), "-f", str(config.worker_mounts_file))
+    return execute("docker", "compose", "--project-name", project, "--project-directory", str(directory),
+                   "--env-file", str(env_file), *files, *args, timeout=timeout)
+
+
+def inspect(*names):
+    return {row["Name"].lstrip("/"): row for row in json.loads(execute("docker", "container", "inspect", *names))}
+
+
+def image_id(reference, *, revision=None):
+    model = json.loads(execute("docker", "image", "inspect", reference))[0]
+    require((model["Os"], model["Architecture"]) == ("linux", "amd64"), "The candidate image platform is not linux/amd64")
+    if revision is not None:
+        require((model["Config"].get("Labels") or {}).get("org.opencontainers.image.revision") == revision,
+                "The image does not identify the approved source revision")
+    return model["Id"]
+
+
+def snapshot(config):
+    rows = inspect(*TARGETS, GATEWAY, CACHE)
+    expected = {
+        API: (API_PROJECT, "unified", config.api_project_dir, (config.api_compose_file,)),
+        INDEX: (WORKER_PROJECT, "index", config.worker_project_dir, (config.worker_compose_file, config.worker_mounts_file)),
+        VECTOR: (WORKER_PROJECT, "vector-sync", config.worker_project_dir, (config.worker_compose_file, config.worker_mounts_file)),
+    }
+    for name, (project, service, directory, files) in expected.items():
+        row = rows[name]
+        labels = row["Config"]["Labels"]
+        require(labels.get("com.docker.compose.project") == project and labels.get("com.docker.compose.service") == service
+                and labels.get("com.docker.compose.project.working_dir") == str(directory)
+                and labels.get("com.docker.compose.project.config_files") == ",".join(map(str, files)),
+                "The live container is outside the reviewed Compose project")
+    return rows
+
+
+def runtime_shape(row):
+    host = row["HostConfig"]
+    return {"mounts": sorted((m["Type"], m["Source"], m["Destination"], m["RW"]) for m in row["Mounts"]),
+            "networks": set(row["NetworkSettings"]["Networks"]), "ports": host["PortBindings"],
+            "restart": host["RestartPolicy"], "memory": host["Memory"], "cpus": host["NanoCpus"],
+            "command": row["Config"]["Cmd"]}
+
+
+def operating_state():
+    names = execute("docker", "ps", "--format", "{{.Names}}").decode().splitlines()
+    require(GATEWAY in names and CACHE in names, "Gateway or document cache is not running")
+    protected_names = [name for name in names if name not in TARGETS]
+    containers = {name: (row["Id"], row["State"]["StartedAt"])
+                  for name, row in inspect(*protected_names).items()}
+    proxy = {name: execute("systemctl", "show", name, "-p", "ActiveState", "-p", "InvocationID", "-p", "MainPID")
+             for name in PROXIES}
+    require(all(b"ActiveState=active" in value for value in proxy.values()), "An existing Tokyo host proxy is inactive")
+    return containers, proxy
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def gateway_ready():
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    fingerprints = []
+    for prefix in ("", "/erp", "/mes"):
+        address = "http://127.0.0.1:8000" + prefix
+        with opener.open(address + "/health/ready", timeout=6) as response:
+            status = json.load(response)
+            require(response.status == 200 and all(status.get(key) == "up" for key in ("database", "redis", "milvus")),
+                    "A workspace is not ready through the existing gateway")
+        with opener.open(address + "/ui/config", timeout=6) as response:
+            config = json.load(response)
+            require(response.status == 200 and config.get("base_path") == prefix, "A workspace prefix changed")
+            fingerprints.append(hashlib.sha256(json.dumps(config, sort_keys=True).encode()).digest())
+    return fingerprints
+
+
+def ensure_workers_stopped(config):
+    def running():
+        return set(execute("docker", "ps", "--format", "{{.Names}}").decode().splitlines())
+
+    active = running()
+    for name, service in ((VECTOR, "vector-sync"), (INDEX, "index")):
+        if name in active:
+            labels = inspect(name)[name]["Config"]["Labels"]
+            require(labels.get("com.docker.compose.project") == WORKER_PROJECT
+                    and labels.get("com.docker.compose.service") == service, "Unexpected Worker ownership during stop")
+            compose(config, WORKER_PROJECT, "stop", "--timeout", "60", service, timeout=75)
+    require(not running() & {INDEX, VECTOR}, "Workers did not stop")
+
+
+def create(config, project, service, *, wait=True):
+    command = ["up", "-d", "--force-recreate", "--no-deps", "--no-build", "--pull", "never"]
+    if wait:
+        command += ["--wait", "--wait-timeout", "120"]
+    compose(config, project, *command, service, timeout=155 if wait else 45)
+
+
+def verify_runtime(config, baseline, images, expected_refs, *, fresh=False):
+    rows = snapshot(config)
+    for name in TARGETS:
+        row = rows[name]
+        require(row["State"]["Running"] and row["Image"] == images[name] and row["Config"]["Image"] == expected_refs[name]
+                and (not fresh or not row["RestartCount"]) and runtime_shape(row) == runtime_shape(baseline[name]),
+                "A deployed service does not match its configured image, mounts, ports or network")
+        if name != VECTOR:
+            require(row["State"].get("Health", {}).get("Status") == "healthy", "A deployed service is not healthy")
+
+
+def verify_vector(routes, started_at, deadline=42):
+    probe = ("from urllib.request import ProxyHandler,build_opener;import sys;"
+             "get=build_opener(ProxyHandler({})).open;"
+             "sys.stdout.buffer.write(get('http://tokyo-routed-workers-vector-sync-1:9091/metrics',timeout=4).read(1048577))")
+    stop = time.monotonic() + deadline
+    while time.monotonic() < stop:
+        try:
+            metrics = execute("docker", "exec", INDEX, "python", "-c", probe, timeout=8)
+        except RuntimeError:
+            pass
+        else:
+            if len(metrics) <= 1048576 and fresh_vector_routes(metrics, routes, started_at):
+                return
+        time.sleep(2)
+    raise RuntimeError("Go Worker did not report a fresh successful poll for each enabled route")
+
+
+def rendered(config):
+    return {project: json_object(compose(config, project, "config", "--format", "json"))
+            for project in (API_PROJECT, WORKER_PROJECT)}
+
+
+def preserve_rendered(config, baseline, refs):
+    result = rendered(config)
+    for project, service, name in ((API_PROJECT, "unified", API), (WORKER_PROJECT, "index", INDEX),
+                                   (WORKER_PROJECT, "vector-sync", VECTOR)):
+        require(result[project]["services"][service]["image"] == refs[name], "Unexpected resolved Compose image")
+        result[project]["services"][service]["image"] = baseline[project]["services"][service]["image"]
+    require(result == baseline, "Rendered Compose changed beyond the approved image fields")
+
+
+def start_workers(config):
+    create(config, WORKER_PROJECT, "index")
+    started_at = time.time()
+    create(config, WORKER_PROJECT, "vector-sync", wait=False)
+    return started_at
+
+
+def deploy(config, release):
+    old_api, old_workers = config.api_compose_file.read_bytes(), config.worker_env_file.read_bytes()
+    routes_raw = config.worker_routes_file.read_bytes()
+    routes = enabled_routes(routes_raw)
+    next_api, api_original = replace_api_image(old_api, release.api_image)
+    next_workers, worker_original = replace_worker_images(old_workers, release.api_image, release.vector_image)
+    old_refs = {API: api_original, INDEX: worker_original[WORKER_IMAGES[0]], VECTOR: worker_original[WORKER_IMAGES[1]]}
+    new_refs = {API: release.api_image, INDEX: release.api_image, VECTOR: release.vector_image}
+    baseline = snapshot(config)
+    protected = operating_state()
+    gateway = gateway_ready()
+    old_ids = {name: image_id(ref) for name, ref in old_refs.items()}
+    verify_runtime(config, baseline, old_ids, old_refs)
+    old_model = rendered(config)
+    preserve_rendered(config, old_model, old_refs)
+    for reference in (release.api_image, release.vector_image):
+        execute("docker", "image", "pull", reference, timeout=150)
+    python = image_id(release.api_image, revision=release.revision)
+    vector = image_id(release.vector_image, revision=release.revision)
+    approved_ids = {API: python, INDEX: python, VECTOR: vector}
+    current = snapshot(config)
+    require(operating_state() == protected and all(current[name]["Id"] == baseline[name]["Id"] for name in TARGETS),
+            "Runtime changed while retrieving the approved images")
+    require(config.api_compose_file.read_bytes() == old_api and config.worker_env_file.read_bytes() == old_workers
+            and config.worker_routes_file.read_bytes() == routes_raw, "Reviewed deployment inputs changed before rollout")
+    if old_refs == new_refs:
+        verify_vector(routes, time.time() - 15)
+        return False
+
+    backup_config(config, old_api, old_workers, old_refs)
+    attempted_api = False
+    try:
+        ensure_workers_stopped(config)
+        atomic_replace(config.api_compose_file, old_api, next_api)
+        atomic_replace(config.worker_env_file, old_workers, next_workers)
+        preserve_rendered(config, old_model, new_refs)
+        attempted_api = True
+        create(config, API_PROJECT, "unified")
+        require(gateway_ready() == gateway, "Gateway or OIDC metadata changed after API recreation")
+        started_at = start_workers(config)
+        verify_vector(routes, started_at)
+        verify_runtime(config, baseline, approved_ids, new_refs, fresh=True)
+        require(operating_state() == protected and config.worker_routes_file.read_bytes() == routes_raw,
+                "An existing cache, gateway, proxy or Worker route changed")
+        require(gateway_ready() == gateway, "Gateway or OIDC metadata changed after Worker recreation")
+    except BaseException:
+        for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, signal.SIG_IGN)
+        try:
+            ensure_workers_stopped(config)
+            originals = ((config.api_compose_file, old_api, next_api),
+                         (config.worker_env_file, old_workers, next_workers))
+            current_files = [path.read_bytes() for path, _, _ in originals]
+            require(all(current in (old, new) for current, (_, old, new) in zip(current_files, originals, strict=True)),
+                    "Deployment configuration changed during rollback")
+            for current, (path, old, _) in zip(current_files, originals, strict=True):
+                atomic_replace(path, current, old)
+            preserve_rendered(config, old_model, old_refs)
+            if attempted_api:
+                create(config, API_PROJECT, "unified")
+            started_at = start_workers(config)
+            verify_vector(routes, started_at)
+            verify_runtime(config, baseline, old_ids, old_refs)
+            require(operating_state() == protected and gateway_ready() == gateway,
+                    "Protected services or gateway failed rollback verification")
+        except Exception:
+            raise RuntimeError("Release failed and rollback could not be verified; inspect the Tokyo projects") from None
+        raise RuntimeError("Release failed; original image references, files and runtime checks were restored") from None
+    return True
+
+
+def interrupt(_signum, _frame):
+    raise RuntimeError("Release interrupted")
 
 
 def main():
-    if len(sys.argv) != 1 or os.geteuid() != 0:
-        print("Run the configured Tokyo deployment command without arguments.", file=sys.stderr)
-        return 1
-    for sig in set(INTERRUPT_SIGNALS):
-        signal.signal(sig, interrupted)
-    try:
-        image, revision = parse_release(sys.stdin.buffer.read(1025))
-        changed = deploy(load_config(), image, revision)
-    except DeploymentError as error:
-        print(error, file=sys.stderr)
-        return 1
-    except (OSError, ValueError):
-        print("The Tokyo deployment command could not complete its local checks.", file=sys.stderr)
-        return 1
-    result = "Deployed" if changed else "Already running"
-    print(f"{result} {image} ({revision})")
-    return 0
+    import fcntl
+
+    require(os.geteuid() == 0 and len(sys.argv) == 1, "Run the restricted release helper as root without positional arguments")
+    release = parse_release(sys.stdin.buffer.read(1025))
+    config = load_config()
+    fd = os.open(LOCK_PATH, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, interrupt)
+        changed = deploy(config, release)
+    print("Tokyo release applied and checked." if changed else "The approved Tokyo images are already running and checked.")
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        main()
+    except (RuntimeError, OSError, KeyError, ValueError, TypeError) as error:
+        print(str(error) if isinstance(error, RuntimeError) else f"Tokyo release operation failed ({type(error).__name__}).",
+              file=sys.stderr)
+        raise SystemExit(1) from None

@@ -421,6 +421,7 @@ def upload_knowledge_base_document(
         session=session,
         storage_dir=settings.document_storage_dir,
         max_upload_bytes=settings.max_upload_bytes,
+        storage_uri_root=getattr(settings, "document_storage_uri_root", None),
     )
 
     try:
@@ -667,11 +668,10 @@ def retry_document_indexing_job(
                 "只有最终失败的任务可以人工重试。"
             )
 
+        settings = request.app.state.settings
         file_service = ManagedDocumentFileService(
-            storage_dir=(
-                request.app.state.settings
-                .document_storage_dir
-            )
+            storage_dir=settings.document_storage_dir,
+            source_storage_dir=getattr(settings, "document_storage_uri_root", None),
         )
 
         def validate_candidate(
@@ -753,12 +753,11 @@ def delete_knowledge_base_document(
         knowledge_base_id=knowledge_base_id,
     )
 
+    settings = request.app.state.settings
     deletion_service = DocumentDeletionService(
         session=session,
-        storage_dir=(
-            request.app.state.settings
-            .document_storage_dir
-        ),
+        storage_dir=settings.document_storage_dir,
+        storage_uri_root=getattr(settings, "document_storage_uri_root", None),
     )
 
     try:
