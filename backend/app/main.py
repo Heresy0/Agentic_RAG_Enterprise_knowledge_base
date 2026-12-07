@@ -2,6 +2,7 @@
 import logging
 
 from contextlib import ExitStack, asynccontextmanager
+from functools import partial
 
 from fastapi import FastAPI
 
@@ -73,15 +74,17 @@ def configure_application_logging(
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(
+    app: FastAPI, *, settings: Settings | None = None, configure_logging: bool = True,
+):
     """初始化应用服务，并在关闭时释放数据库连接。"""
     with ExitStack() as stack:
-        settings = Settings()
+        if settings is None:
+            settings = Settings()
         app.state.settings = settings
 
-        configure_application_logging(
-            settings.log_level
-        )
+        if configure_logging:
+            configure_application_logging(settings.log_level)
 
         app.state.oidc_token_verifier = OidcTokenVerifier(
             issuer=settings.oidc_issuer,
@@ -168,7 +171,7 @@ async def lifespan(app: FastAPI):
         try:
             source_file = getattr(settings, "manufacturing_sources_file", None)
             if source_file is not None:
-                for tenant, config in load_source_configs(source_file).items():
+                for tenant, config in load_source_configs(source_file, environ=settings.environ).items():
                     app.state.mes_connectors[tenant] = MESConnector(config)
             yield
         finally:
@@ -176,22 +179,28 @@ async def lifespan(app: FastAPI):
                 await connector.aclose()
 
 
-app = FastAPI(
-    title="企业内部智能助手",
-    version="1.0.0",
-    lifespan=lifespan
+def create_app(settings: Settings | None = None, *, configure_logging: bool = True) -> FastAPI:
+    """Construct a workspace with its own settings and dependency lifecycle."""
+    app = FastAPI(
+        title="企业内部智能助手",
+        version="1.0.0",
+        lifespan=partial(lifespan, settings=settings, configure_logging=configure_logging),
     )
 
-app.middleware("http")(observe_http_request)
+    app.middleware("http")(observe_http_request)
 
-app.include_router(qa_router)
-app.include_router(manufacturing_router)
-app.include_router(conversations_router)
-app.include_router(knowledge_base_router)
-app.include_router(document_review_router)
-app.include_router(system_router)
-app.include_router(frontend_router)
-app.include_router(model_usage_router)
-app.include_router(feedback_router)
-app.include_router(quality_router)
-app.include_router(verification_router)
+    app.include_router(qa_router)
+    app.include_router(manufacturing_router)
+    app.include_router(conversations_router)
+    app.include_router(knowledge_base_router)
+    app.include_router(document_review_router)
+    app.include_router(system_router)
+    app.include_router(frontend_router)
+    app.include_router(model_usage_router)
+    app.include_router(feedback_router)
+    app.include_router(quality_router)
+    app.include_router(verification_router)
+    return app
+
+
+app = create_app()

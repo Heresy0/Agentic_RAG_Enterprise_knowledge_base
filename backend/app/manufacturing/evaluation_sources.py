@@ -58,7 +58,9 @@ class EvaluationSources:
             if len({entry.tenant_id for entry in registry.active}) != len(registry.active):
                 raise ValueError()
             entry = next(row for row in registry.active if row.tenant_id == tenant_id)
-            config = load_source_configs(Path(self.settings.manufacturing_sources_file))[tenant_id]
+            config = load_source_configs(
+                Path(self.settings.manufacturing_sources_file), environ=getattr(self.settings, "environ", None),
+            )[tenant_id]
             if config.source_system_id != entry.source_system_id:
                 raise ValueError()
             if isinstance(entry, LiveSourceEntry):

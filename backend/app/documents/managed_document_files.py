@@ -47,6 +47,14 @@ class ManagedDocumentFileService:
             else self._storage_dir
         )
 
+    def canonical_path(self, path: Path) -> Path:
+        """Express a mounted file using the logical root shared with workers."""
+        try:
+            relative_path = path.resolve().relative_to(self._storage_dir)
+        except ValueError as exc:
+            raise ManagedDocumentPathError("文件路径不在受管存储目录中") from exc
+        return self._source_storage_dir / relative_path
+
     def prepare_candidate(
         self,
         *,

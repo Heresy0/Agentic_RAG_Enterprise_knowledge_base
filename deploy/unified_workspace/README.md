@@ -1,6 +1,6 @@
 # 8000统一工作台
 
-入口提供三个工作区：`/`通用知识、`/erp/` ERP、`/mes/` MES。三个后端使用同一代码镜像，各自保留数据库、资料和授权；Caddy只发布`127.0.0.1:8000`，API与Worker不发布主机端口。前端API、登录回调、退出地址和PKCE状态遵循工作区前缀。
+默认入口提供三个工作区：`/`通用知识、`/erp/` ERP、`/mes/` MES。三个后端使用同一代码镜像，各自保留数据库、资料和授权；Caddy只发布`127.0.0.1:8000`，API与Worker不发布主机端口。前端API、登录回调、退出地址和PKCE状态遵循工作区前缀。
 
 ## 可移植模板
 
@@ -16,13 +16,34 @@
 
 服务先读取`common.env`，再读取自己的工作区文件；工作区值覆盖共享值。挂载位置、子路径、导航开关由Compose固定，数据库和凭据不写入YAML。默认启动网关及三个API；`workers` profile额外启用通用库索引与质量Worker，与现有统一部署的范围一致。ERP/MES API保留字段问答、工序/卡、批次/步骤、映射和历史接口；它们的独立后台任务若需执行，应另按对应数据库配置Worker，不能让通用Worker处理三库。
 
+## 可选单 API 入口
+
+在仓库根目录将[单 API 覆盖文件](compose.single-api.yaml)放在 `compose.unified.yaml` 之后。一个 FastAPI 进程直接发布 `127.0.0.1:8000` 并提供 `/`、`/erp/`、`/mes/` 和各自的登录回调。现用工作台继续由原部署配置启动。
+
+沿用下文的外部网络、原件卷、OIDC 客户端和私有配置。`common.env` 提供共享配置，三个工作区文件以只读方式挂载，由 API 按 `KEY=VALUE` 原样读取。值中的 `$`、`#` 和引号按字面值处理，注释单独写一行。每个工作区文件都须填写所属工作区的 `DATABASE_URL` 和 `REDIS_URL`，各自使用既有数据库权限、Milvus 读令牌和原件卷。容器里的原件挂载调整后，存入数据库的受管文件 URI 继续沿用 `/app/data/documents`，后台 Worker 可按既有规则读取。
+
+可在隔离环境用独立项目名和空闲端口验证。若两个项目同时运行，使用独立依赖网络和测试数据。以下命令假定私有 `compose.env` 已指向测试环境并设置 `UNIFIED_API_HOST_PORT=18000`。测试 OIDC 客户端需允许这个端口上的三个回调和退出地址。
+
+```powershell
+$singleApiArgs = @('--env-file', 'tmp/unified-workspace-portable/compose.env', '-p', 'knowledge-single-api-test', '-f', 'compose.unified.yaml', '-f', 'deploy/unified_workspace/compose.single-api.yaml')
+docker compose @singleApiArgs config --quiet
+if ($LASTEXITCODE -ne 0) { throw '单 API Compose 配置无效' }
+docker compose @singleApiArgs up -d --build --wait knowledge
+```
+
+检查三个前缀下的 `/health/ready`、页面、登录回调、资料和历史权限。若需要多工作区 Worker，将 `compose.worker-routing.yaml` 加在单 API 覆盖文件之后，按下文配置并启动对应 Worker。
+
+单 API 覆盖文件已挂载 ERP 共享原件供 MES 只读访问。在 `mes.env` 设置下文三项共享配置即可启用。单 API 组合可通过 `shared-manufacturing` profile 启动独立 ERP 索引 Worker。采用多工作区 Worker 路由时，共享资料的写入归属由路由文件指定。
+
+Prometheus 可在依赖网络中抓取 `knowledge:8000/metrics`。HTTP、模型及其他进程级指标汇总三个工作区，根路径的数据库派生指标按通用工作区刷新。每个单 API 进程配置一个抓取目标即可。
+
 ## 新机器准备
 
 先按[基础部署](../../README.md)、[ERPNext接入](../../docs/ERPNEXT_INTEGRATION.md)、[OpenMES接入](../../docs/OPENMES_INTEGRATION.md)准备依赖。此模板不创建或初始化以下资源，也不在启动时迁移、重建索引或导入评测夹具。
 
 基础Compose只启用依赖服务，不同时启动其`api`、`worker`、`quality-worker`或旧独立工作台；8000入口由本模板网关提供，避免重复入口和重复消费任务。
 
-- PostgreSQL须具备项目所需的pg_search等依赖，三个工作区分别恢复原数据库；保留租户、用户、知识库、业务授权、映射、会话、快照和账本的原ID。
+- PostgreSQL 须具备项目所需的 pg_search 等依赖。恢复三个工作区各自的数据范围，保留租户、用户、知识库、业务授权、映射、会话、快照和账本的原 ID。
 - 三个原件卷分别恢复到目标Docker volume，填写其真实名称。卷声明为`external`，避免用自动创建的空卷代替已有资料。
 - 一致地恢复Milvus集合、向量及服务账号权限；完整迁移还需对应etcd/MinIO状态。SQL分块和向量需对应，不能用空索引冒充恢复成功。
 - 恢复Keycloak realm、用户身份及OIDC配置，保留用户`sub`与平台用户映射；仅重建同名账号不能恢复原权限。保留ERPNext/OpenMES上游数据、只读适配器和源身份。
@@ -39,7 +60,7 @@ Copy-Item deploy/unified_workspace/erp.env.example tmp/unified-workspace-portabl
 Copy-Item deploy/unified_workspace/mes.env.example tmp/unified-workspace-portable/mes.env
 ```
 
-补齐`DATABASE_URL`、原集合名、供应商配置、API密钥和适配器只读令牌；三个数据库不能合并。不同工作区可使用各自的模型和Milvus地址覆盖共享配置。示例Redis DNS也应按目标依赖修改。`UNIFIED_PRIVATE_DIR`的相对路径从`compose.unified.yaml`所在目录解析，示例指向仓库内的`tmp/unified-workspace-portable/`；也可填新机器上的绝对路径，Windows建议正斜杠。
+补齐 `DATABASE_URL`、原集合名、供应商配置、API 密钥和适配器只读令牌。工作区共用 PostgreSQL 数据库时，各自沿用原有 schema、角色和 URL 连接选项。不同工作区可使用各自的模型和 Milvus 地址覆盖共享配置，Redis 地址也按目标环境填写。`UNIFIED_PRIVATE_DIR` 的相对路径从 `compose.unified.yaml` 所在目录解析，示例指向仓库内的 `tmp/unified-workspace-portable/`。也可填写新机器上的绝对路径，Windows 建议使用正斜杠。
 
 服务env文件使用原样值，不给值额外套引号；连接串中的URL特殊字符仍需按URL规则编码。Compose插值文件`compose.env`采用通常的Compose语法。
 
