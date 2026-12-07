@@ -85,11 +85,37 @@ jobs:
             printf '\nProduction approval deploys this exact image pair to Tokyo.\n'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  deploy:
-    name: Deploy approved Tokyo image pair
+  verify-candidate:
+    name: Verify read-only access to both Tokyo digests
     needs: candidate
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: read
+    steps:
+      - name: Log in to GHCR with read-only permissions
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify both exact manifests can be read
+        env:
+          IMAGE_DIGEST: ${{ needs.candidate.outputs.digest }}
+          VECTOR_IMAGE_DIGEST: ${{ needs.candidate.outputs.vector-digest }}
+        run: |
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ && "$VECTOR_IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker buildx imagetools inspect "$IMAGE_REPOSITORY@$IMAGE_DIGEST" >/dev/null
+          docker buildx imagetools inspect "$VECTOR_IMAGE_REPOSITORY@$VECTOR_IMAGE_DIGEST" >/dev/null
+
+  deploy:
+    name: Deploy approved Tokyo image pair
+    needs: [candidate, verify-candidate]
+    runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
     environment:
       name: production-tokyo
     concurrency:
