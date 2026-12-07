@@ -13,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 from backend.app.api.knowledge_bases import (
     router as knowledge_base_router,
 )
+from backend.app.api.document_review import router as document_review_router
 from backend.app.db.base import Base
 from backend.app.db.models import (
     DocumentIndexingJob,
@@ -532,6 +533,56 @@ def test_editor_can_retry_failed_job_with_retained_file(
         assert document is not None
         assert document.status == "pending"
         assert document.last_error is None
+
+
+def test_remounted_workspace_preserves_worker_file_uris(api_context, tmp_path):
+    context = api_context
+    _set_principal(context, context.editor)
+    context.app.include_router(document_review_router)
+    settings = context.app.state.settings
+    canonical_root = tmp_path / "standalone-originals"
+    settings.document_storage_dir = canonical_root
+    scope = Path(str(context.tenant_id)) / str(context.knowledge_base_id)
+    original_url = _upload_url(context)
+    client = TestClient(context.app)
+
+    first = client.post(original_url, files={"file": ("工艺.txt", b"original", "text/plain")})
+    assert first.status_code == 202
+    document_id = first.json()["document"]["id"]
+    job_id = first.json()["indexing_job"]["id"]
+    canonical_target = canonical_root / scope / "工艺.txt"
+    canonical_root.rename(context.storage_dir)
+    canonical_target.parent.mkdir(parents=True)
+    canonical_target.write_bytes(b"another workspace")
+    settings.document_storage_dir = context.storage_dir
+    settings.document_storage_uri_root = canonical_root
+    source_url = f"{original_url}/{document_id}/source?version=1"
+    assert client.get(source_url).content == b"original"
+
+    def fail_job():
+        with context.session_factory() as session:
+            job = session.get(DocumentIndexingJob, UUID(job_id))
+            job.status = "failed"
+            job.attempt_count = job.max_attempts
+            session.get(KnowledgeDocument, UUID(document_id)).status = "failed"
+            session.commit()
+
+    fail_job()
+    assert client.post(_job_retry_url(context, job_id)).status_code == 200
+    fail_job()
+    changed = client.post(original_url, files={"file": ("工艺.txt", b"changed", "text/plain")})
+    assert changed.status_code == 202
+    assert changed.json()["document"]["id"] == document_id
+    with context.session_factory() as session:
+        document = session.get(KnowledgeDocument, UUID(document_id))
+        job = session.get(DocumentIndexingJob, UUID(changed.json()["indexing_job"]["id"]))
+        assert document.storage_uri == canonical_target.as_uri()
+        assert job.staged_storage_uri.startswith((canonical_root / scope / ".staging").as_uri() + "/")
+    assert client.get(source_url).content == b"changed"
+
+    assert client.delete(f"{original_url}/{document_id}").status_code == 204
+    assert _staged_files(context) == []
+    assert canonical_target.read_bytes() == b"another workspace"
 
 
 def test_retry_rejects_missing_file_and_viewer(

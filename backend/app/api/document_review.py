@@ -217,9 +217,14 @@ def document_source(knowledge_base_id: UUID, document_id: UUID, request: Request
     if doc.version != version:
         raise HTTPException(409, "原件版本已变化，请重新查看文档。")
     shared_library = shared_library_for(request, knowledge_base_id)
-    storage_dir = (shared_library.source_storage_dir if shared_library is not None
-        else request.app.state.settings.document_storage_dir)
-    manager = ManagedDocumentFileService(storage_dir=storage_dir)
+    settings = request.app.state.settings
+    if shared_library is not None:
+        manager = ManagedDocumentFileService(storage_dir=shared_library.source_storage_dir)
+    else:
+        manager = ManagedDocumentFileService(
+            storage_dir=settings.document_storage_dir,
+            source_storage_dir=getattr(settings, "document_storage_uri_root", None),
+        )
     scope = RetrievalScope(principal.tenant_id, knowledge_base_id=knowledge_base_id)
     try:
         path = manager.resolve_target_uri(doc.storage_uri, scope=scope)

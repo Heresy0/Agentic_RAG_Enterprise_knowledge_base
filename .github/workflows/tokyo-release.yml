@@ -10,6 +10,7 @@ permissions:
 
 env:
   IMAGE_REPOSITORY: ghcr.io/heresy0/enterprise-knowledge-tokyo
+  VECTOR_IMAGE_REPOSITORY: ghcr.io/heresy0/sopilot-vector-sync-worker
 
 jobs:
   ci:
@@ -26,6 +27,7 @@ jobs:
       packages: write
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
+      vector-digest: ${{ steps.publish-vector.outputs.digest }}
     steps:
       - name: Check out the tested release commit
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
@@ -56,23 +58,38 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
 
-      - name: Record the exact image for review
+      - name: Build and push the vector worker candidate
+        id: publish-vector
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: ./services/vector_sync_worker_go
+          file: ./services/vector_sync_worker_go/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.VECTOR_IMAGE_REPOSITORY }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Record the exact image pair for review
         env:
           IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+          VECTOR_IMAGE_DIGEST: ${{ steps.publish-vector.outputs.digest }}
         run: |
-          [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ && "$VECTOR_IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           {
             printf '## Tokyo production candidate\n\n'
             printf -- '- Release commit `%s`\n' "$GITHUB_SHA"
-            printf -- '- Image `%s@%s`\n' "$IMAGE_REPOSITORY" "$IMAGE_DIGEST"
-            printf '\nProduction approval deploys this exact image digest to Tokyo.\n'
+            printf -- '- API and Python index image `%s@%s`\n' "$IMAGE_REPOSITORY" "$IMAGE_DIGEST"
+            printf -- '- Go vector worker image `%s@%s`\n' "$VECTOR_IMAGE_REPOSITORY" "$VECTOR_IMAGE_DIGEST"
+            printf '\nProduction approval deploys this exact image pair to Tokyo.\n'
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    name: Deploy approved Tokyo image
+    name: Deploy approved Tokyo image pair
     needs: candidate
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     environment:
       name: production-tokyo
     concurrency:
@@ -85,22 +102,25 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Apply the approved digest over restricted SSH
+      - name: Apply both approved digests over restricted SSH
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_DIGEST: ${{ needs.candidate.outputs.digest }}
+          VECTOR_IMAGE_DIGEST: ${{ needs.candidate.outputs.vector-digest }}
           TOKYO_DEPLOY_SSH_HOST: ${{ vars.TOKYO_DEPLOY_SSH_HOST }}
           TOKYO_DEPLOY_SSH_USER: ${{ vars.TOKYO_DEPLOY_SSH_USER }}
           TOKYO_DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.TOKYO_DEPLOY_SSH_PRIVATE_KEY }}
           TOKYO_DEPLOY_SSH_KNOWN_HOSTS: ${{ secrets.TOKYO_DEPLOY_SSH_KNOWN_HOSTS }}
         run: bash deploy/tokyo/request_release.sh
 
-      - name: Record the deployed image
+      - name: Record the deployed image pair
         env:
           IMAGE_DIGEST: ${{ needs.candidate.outputs.digest }}
+          VECTOR_IMAGE_DIGEST: ${{ needs.candidate.outputs.vector-digest }}
         run: |
           {
             printf '## Tokyo production release\n\n'
             printf -- '- Release commit `%s`\n' "$GITHUB_SHA"
-            printf -- '- Image `%s@%s`\n' "$IMAGE_REPOSITORY" "$IMAGE_DIGEST"
+            printf -- '- API and Python index image `%s@%s`\n' "$IMAGE_REPOSITORY" "$IMAGE_DIGEST"
+            printf -- '- Go vector worker image `%s@%s`\n' "$VECTOR_IMAGE_REPOSITORY" "$VECTOR_IMAGE_DIGEST"
           } >> "$GITHUB_STEP_SUMMARY"
