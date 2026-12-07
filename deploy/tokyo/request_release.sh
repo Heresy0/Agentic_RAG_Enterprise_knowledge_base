@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set +x
 set -euo pipefail
 
 readonly repository='ghcr.io/heresy0/enterprise-knowledge-tokyo'
@@ -18,6 +19,17 @@ if [[ ! ${TOKYO_DEPLOY_SSH_HOST:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ||
       -z ${TOKYO_DEPLOY_SSH_PRIVATE_KEY:-} ||
       -z ${TOKYO_DEPLOY_SSH_KNOWN_HOSTS:-} ]]; then
   printf 'The protected Tokyo deployment SSH configuration is incomplete or invalid.\n' >&2
+  exit 1
+fi
+
+actor=${GITHUB_ACTOR:-}
+declare +x registry_token="${GH_TOKEN:-}"
+actor_pattern='^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$'
+bot_pattern='^[A-Za-z0-9]([A-Za-z0-9-]{0,63}[A-Za-z0-9])?\[bot\]$'
+if [[ ! $actor =~ $actor_pattern && ! $actor =~ $bot_pattern ]] ||
+   [[ ! $registry_token =~ ^[A-Za-z0-9_.-]+$ ]] ||
+   (( ${#registry_token} < 20 || ${#registry_token} > 2048 )); then
+  printf 'The read-only registry credentials are missing or invalid.\n' >&2
   exit 1
 fi
 
@@ -42,8 +54,8 @@ if [[ "$current_commit" != "$GITHUB_SHA" ]]; then
 fi
 unset GH_TOKEN
 
-printf '{"api_image":"%s@%s","vector_image":"%s@%s","revision":"%s"}\n' \
-  "$repository" "$IMAGE_DIGEST" "$vector_repository" "$VECTOR_IMAGE_DIGEST" "$GITHUB_SHA" |
+builtin printf '{"api_image":"%s@%s","vector_image":"%s@%s","revision":"%s","registry_user":"%s","registry_token":"%s"}\n' \
+  "$repository" "$IMAGE_DIGEST" "$vector_repository" "$VECTOR_IMAGE_DIGEST" "$GITHUB_SHA" "$actor" "$registry_token" |
   ssh -F /dev/null -T -i "$private_key" \
     -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
     -o UserKnownHostsFile="$known_hosts" -o GlobalKnownHostsFile=/dev/null \

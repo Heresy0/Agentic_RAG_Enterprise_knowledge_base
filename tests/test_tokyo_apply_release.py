@@ -1,6 +1,9 @@
+import base64
 import importlib.util
 import io
 import json
+import os
+import stat
 import sys
 import tempfile
 import unittest
@@ -23,7 +26,10 @@ VECTOR_IMAGE = f"{VECTOR_REPOSITORY}@sha256:{'b' * 64}"
 REVISION = "c" * 40
 OLD_API_IMAGE = f"sha256:{'d' * 64}"
 OLD_VECTOR_IMAGE = f"sha256:{'e' * 64}"
-REQUEST = {"api_image": API_IMAGE, "vector_image": VECTOR_IMAGE, "revision": REVISION}
+REGISTRY_USER = "fixture-actor"
+REGISTRY_TOKEN = "ghs_12345_header.payload-claim.signature"
+REQUEST = {"api_image": API_IMAGE, "vector_image": VECTOR_IMAGE, "revision": REVISION,
+           "registry_user": REGISTRY_USER, "registry_token": REGISTRY_TOKEN}
 METRIC = 'enterprise_vector_sync_worker_last_successful_poll_timestamp_seconds{route="%s"} %s\n'
 
 
@@ -60,7 +66,15 @@ def worker_env():
 class RequestTests(unittest.TestCase):
     def test_accepts_the_approved_immutable_references(self):
         release = release_helper.parse_release(encoded(REQUEST) + b"\n")
-        self.assertEqual((release.api_image, release.vector_image, release.revision), tuple(REQUEST.values()))
+        self.assertEqual((release.api_image, release.vector_image, release.revision), (API_IMAGE, VECTOR_IMAGE, REVISION))
+        self.assertEqual((release.registry_user, release.registry_token), (REGISTRY_USER, REGISTRY_TOKEN))
+        self.assertNotIn(REGISTRY_TOKEN, repr(release))
+
+    def test_accepts_git_hub_actors_and_bounded_token_lengths(self):
+        for actor, token in (("a" * 39, "a" * 20), ("automation-agent" + "a" * 49 + "[bot]", "a" * 2048)):
+            with self.subTest(actor=actor, token_length=len(token)):
+                release = release_helper.parse_release(encoded({**REQUEST, "registry_user": actor, "registry_token": token}))
+                self.assertEqual((release.registry_user, release.registry_token), (actor, token))
 
     def test_rejects_invalid_or_out_of_scope_references(self):
         for field, invalid in (
@@ -97,6 +111,85 @@ class RequestTests(unittest.TestCase):
             with self.subTest(payload=name):
                 with self.assertRaises((ValueError, RuntimeError)):
                     release_helper.parse_release(payload)
+
+    def test_rejects_missing_and_unsafe_registry_credentials(self):
+        for field, invalid in (
+            ("registry_user", ""),
+            ("registry_user", "a" * 40),
+            ("registry_user", "a" * 66 + "[bot]"),
+            ("registry_user", "fixture-actor:other"),
+            ("registry_user", "fixture-actor\n"),
+            ("registry_token", "a" * 19),
+            ("registry_token", "a" * 2049),
+            ("registry_token", REGISTRY_TOKEN + "\n"),
+            ("registry_token", REGISTRY_TOKEN + '"'),
+            ("registry_token", None),
+        ):
+            with self.subTest(field=field, invalid_type=type(invalid).__name__):
+                with self.assertRaises((ValueError, RuntimeError)) as failure:
+                    release_helper.parse_release(encoded({**REQUEST, field: invalid}))
+                self.assertNotIn(REGISTRY_TOKEN, str(failure.exception))
+
+        for field in ("registry_user", "registry_token"):
+            with self.subTest(missing=field), self.assertRaises((ValueError, RuntimeError)):
+                release_helper.parse_release(encoded({key: value for key, value in REQUEST.items() if key != field}))
+
+        with self.assertRaises((ValueError, RuntimeError)):
+            release_helper.parse_release(encoded(REQUEST) + b" " * 4096)
+
+
+class RegistryPullTests(unittest.TestCase):
+    def assert_ephemeral_docker_config(self, second_pull_fails):
+        release = release_helper.parse_release(encoded(REQUEST))
+        temporary_directory = tempfile.TemporaryDirectory
+        commands = []
+
+        with temporary_directory(dir=DIRECTORY) as parent:
+            def local_private_directory(*, prefix, dir):
+                self.assertEqual(dir, "/run")
+                return temporary_directory(prefix=prefix, dir=parent)
+
+            def fake_execute(*command, timeout):
+                docker_config = Path(command[2])
+                auth_file = docker_config / "config.json"
+                commands.append(command)
+                self.assertEqual(command[:2], ("docker", "--config"))
+                self.assertEqual(command[3:5], ("image", "pull"))
+                self.assertIn(command[-1], (API_IMAGE, VECTOR_IMAGE))
+                self.assertEqual(timeout, 150)
+                self.assertNotIn(REGISTRY_TOKEN, " ".join(command))
+                self.assertEqual(docker_config.parent, Path(parent))
+                decoded = json.loads(auth_file.read_bytes())
+                self.assertEqual(set(decoded), {"auths"})
+                self.assertEqual(set(decoded["auths"]), {"ghcr.io"})
+                self.assertEqual(base64.b64decode(decoded["auths"]["ghcr.io"]["auth"]).decode(),
+                                 f"{REGISTRY_USER}:{REGISTRY_TOKEN}")
+                if os.name == "posix":
+                    self.assertEqual(stat.S_IMODE(docker_config.stat().st_mode), 0o700)
+                    self.assertEqual(stat.S_IMODE(auth_file.stat().st_mode), 0o600)
+                if second_pull_fails and command[-1] == VECTOR_IMAGE:
+                    raise RuntimeError("simulated registry failure")
+
+            with patch.object(release_helper.tempfile, "TemporaryDirectory", side_effect=local_private_directory) as storage, \
+                 patch.object(release_helper.os, "O_NOFOLLOW", getattr(os, "O_NOFOLLOW", 0), create=True), \
+                 patch.object(release_helper, "execute", side_effect=fake_execute):
+                if second_pull_fails:
+                    with self.assertRaises(RuntimeError) as error:
+                        release_helper.pull_images(release)
+                    self.assertNotIn(REGISTRY_TOKEN, str(error.exception))
+                else:
+                    release_helper.pull_images(release)
+
+            storage.assert_called_once_with(prefix="sopilot-ghcr-", dir="/run")
+            self.assertEqual([command[-1] for command in commands], [API_IMAGE, VECTOR_IMAGE])
+            self.assertEqual(commands[0][2], commands[1][2])
+            self.assertFalse(list(Path(parent).iterdir()))
+
+    def test_pulls_both_approved_images_with_a_private_disposable_config(self):
+        self.assert_ephemeral_docker_config(second_pull_fails=False)
+
+    def test_removes_private_config_when_second_pull_fails(self):
+        self.assert_ephemeral_docker_config(second_pull_fails=True)
 
 
 class ManifestTests(unittest.TestCase):
@@ -220,6 +313,7 @@ class RolloutTests(unittest.TestCase):
         runtime = self.enterContext(patch.multiple(
             release_helper,
             atomic_replace=DEFAULT,
+            backup_config=DEFAULT,
             compose=DEFAULT,
             ensure_workers_stopped=DEFAULT,
             execute=DEFAULT,
@@ -227,12 +321,12 @@ class RolloutTests(unittest.TestCase):
             image_id=DEFAULT,
             operating_state=DEFAULT,
             preserve_rendered=DEFAULT,
+            pull_images=DEFAULT,
             rendered=DEFAULT,
             snapshot=DEFAULT,
             verify_runtime=DEFAULT,
             verify_vector=DEFAULT,
         ))
-        self.enterContext(patch.object(release_helper, "backup_config", create=True))
         self.enterContext(patch.object(release_helper.signal, "SIGHUP", 1, create=True))
         self.enterContext(patch.object(release_helper.signal, "signal"))
 
@@ -267,13 +361,24 @@ class RolloutTests(unittest.TestCase):
         self.assertTrue(release_helper.deploy(self.config, self.release))
         self.assert_service_updates(runtime["compose"], 1)
         runtime["ensure_workers_stopped"].assert_called_once_with(self.config)
-        self.assertEqual(runtime["execute"].call_args_list, [
-            call("docker", "image", "pull", API_IMAGE, timeout=150),
-            call("docker", "image", "pull", VECTOR_IMAGE, timeout=150),
-        ])
+        runtime["pull_images"].assert_called_once_with(self.release)
         self.assertEqual(json.loads(self.config.api_compose_file.read_bytes())["services"]["unified"]["image"], API_IMAGE)
         self.assertIn(f"TOKYO_VECTOR_IMAGE={VECTOR_IMAGE}".encode(), self.config.worker_env_file.read_bytes())
         self.assertEqual(self.config.worker_routes_file.read_bytes(), self.routes_raw)
+
+    def test_failed_private_pull_does_not_touch_active_services_or_configuration(self):
+        runtime = self.add_simulated_runtime()
+        runtime["pull_images"].side_effect = RuntimeError("simulated registry failure")
+
+        with self.assertRaisesRegex(RuntimeError, "simulated registry failure"):
+            release_helper.deploy(self.config, self.release)
+
+        runtime["backup_config"].assert_not_called()
+        runtime["ensure_workers_stopped"].assert_not_called()
+        runtime["atomic_replace"].assert_not_called()
+        runtime["compose"].assert_not_called()
+        self.assertEqual(self.config.api_compose_file.read_bytes(), self.raw_api)
+        self.assertEqual(self.config.worker_env_file.read_bytes(), self.raw_workers)
 
     def test_rollout_restores_original_json_and_env_bytes_after_stale_go_metrics(self):
         runtime = self.add_simulated_runtime()

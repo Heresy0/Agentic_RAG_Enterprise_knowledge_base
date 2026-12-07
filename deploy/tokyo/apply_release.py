@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Apply the approved immutable Tokyo API and routed-worker images."""
 
-from dataclasses import dataclass, fields
+import base64
+from dataclasses import dataclass, field, fields
 import hashlib
 import json
 import math
@@ -54,6 +55,8 @@ class Release:
     api_image: str
     vector_image: str
     revision: str
+    registry_user: str
+    registry_token: str = field(repr=False)
 
 
 def require(value, message):
@@ -78,13 +81,17 @@ def json_object(payload):
 
 
 def parse_release(payload):
-    require(0 < len(payload) <= 1024, "Invalid release request length")
+    require(0 < len(payload) <= 4096, "Invalid release request length")
     values = json_object(payload)
-    require(set(values) == {"api_image", "vector_image", "revision"}
+    require(set(values) == {"api_image", "vector_image", "revision", "registry_user", "registry_token"}
             and all(isinstance(value, str) for value in values.values()), "Unexpected release request fields")
     require(re.fullmatch(re.escape(API_REPO) + "@" + DIGEST, values["api_image"])
             and re.fullmatch(re.escape(VECTOR_REPO) + "@" + DIGEST, values["vector_image"])
             and re.fullmatch(r"[0-9a-f]{40}", values["revision"]), "Invalid image digest or source revision")
+    actor, token = values["registry_user"], values["registry_token"]
+    require((re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", actor)
+             or re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,63}[A-Za-z0-9])?\[bot\]", actor))
+            and re.fullmatch(r"[A-Za-z0-9_.-]{20,2048}", token), "Invalid registry credentials")
     return Release(**values)
 
 
@@ -234,6 +241,17 @@ def execute(*args, timeout=45):
         raise RuntimeError(f"{args[0]} operation did not complete") from None
     require(result.returncode == 0, f"{args[0]} operation failed ({result.returncode})")
     return result.stdout
+
+
+def pull_images(release):
+    auth = base64.b64encode(f"{release.registry_user}:{release.registry_token}".encode("ascii")).decode("ascii")
+    with tempfile.TemporaryDirectory(prefix="sopilot-ghcr-", dir="/run") as directory:
+        path = Path(directory) / "config.json"
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump({"auths": {"ghcr.io": {"auth": auth}}}, stream)
+        for reference in (release.api_image, release.vector_image):
+            execute("docker", "--config", directory, "image", "pull", reference, timeout=150)
 
 
 def compose(config, project, *args, timeout=45):
@@ -404,8 +422,7 @@ def deploy(config, release):
     verify_runtime(config, baseline, old_ids, old_refs)
     old_model = rendered(config)
     preserve_rendered(config, old_model, old_refs)
-    for reference in (release.api_image, release.vector_image):
-        execute("docker", "image", "pull", reference, timeout=150)
+    pull_images(release)
     python = image_id(release.api_image, revision=release.revision)
     vector = image_id(release.vector_image, revision=release.revision)
     approved_ids = {API: python, INDEX: python, VECTOR: vector}
@@ -468,7 +485,7 @@ def main():
     import fcntl
 
     require(os.geteuid() == 0 and len(sys.argv) == 1, "Run the restricted release helper as root without positional arguments")
-    release = parse_release(sys.stdin.buffer.read(1025))
+    release = parse_release(sys.stdin.buffer.read(4097))
     config = load_config()
     fd = os.open(LOCK_PATH, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "a") as lock:
