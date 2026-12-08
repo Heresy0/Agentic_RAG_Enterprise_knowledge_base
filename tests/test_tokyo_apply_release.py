@@ -45,7 +45,8 @@ def api_document():
     return {
         "name": "tokyo-single-api",
         "services": {
-            "unified": {"image": OLD_API_IMAGE, "pull_policy": "never", "read_only": True},
+            "unified": {"image": OLD_API_IMAGE, "pull_policy": "never", "read_only": True,
+                        "ports": ["127.0.0.1:18000:8000"]},
             "document-list-cache": {"image": "redis:7-alpine"},
         },
         "networks": {"database": {"external": True}},
@@ -258,21 +259,21 @@ class VectorReadinessTests(unittest.TestCase):
                 )
 
 
-class GatewayTests(unittest.TestCase):
+class ApiReadinessTests(unittest.TestCase):
     def test_checks_three_existing_readiness_and_ui_metadata_prefixes(self):
         statuses = {key: "up" for key in ("database", "redis", "milvus")}
         responses = {}
         expected = []
         for prefix in ("", "/erp", "/mes"):
             for endpoint, value in (("/health/ready", statuses), ("/ui/config", {"base_path": prefix})):
-                address = f"http://127.0.0.1:8000{prefix}{endpoint}"
+                address = f"http://127.0.0.1:18000{prefix}{endpoint}"
                 response = io.BytesIO(encoded(value))
                 response.status = 200
                 responses[address] = response
                 expected.append(call(address, timeout=6))
         with patch.object(release_helper, "build_opener") as opener:
             opener.return_value.open.side_effect = lambda address, timeout: responses[address]
-            fingerprints = release_helper.gateway_ready()
+            fingerprints = release_helper.api_ready()
         self.assertEqual(opener.return_value.open.call_args_list, expected)
         self.assertEqual(len(set(fingerprints)), 3)
 
@@ -282,8 +283,41 @@ class GatewayTests(unittest.TestCase):
         with patch.object(release_helper, "build_opener") as opener:
             opener.return_value.open.return_value = ready
             with self.assertRaisesRegex(RuntimeError, "not ready"):
-                release_helper.gateway_ready()
-        opener.return_value.open.assert_called_once_with("http://127.0.0.1:8000/health/ready", timeout=6)
+                release_helper.api_ready()
+        opener.return_value.open.assert_called_once_with("http://127.0.0.1:18000/health/ready", timeout=6)
+
+    def test_requires_only_the_api_loopback_publication_at_runtime(self):
+        binding = {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18000"}]}
+
+        def inspect_row(configured, active):
+            return {"HostConfig": {"PortBindings": configured}, "NetworkSettings": {"Ports": active}}
+
+        release_helper.verify_api_binding(inspect_row(binding, {**binding, "9999/tcp": None}))
+        for label, active in {
+            "absent": {},
+            "legacy port": {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8000"}]},
+            "public": {"8000/tcp": [{"HostIp": "0.0.0.0", "HostPort": "18000"}]},
+            "also public ipv6": {"8000/tcp": binding["8000/tcp"] + [{"HostIp": "::", "HostPort": "18000"}]},
+            "extra port": {**binding, "9999/tcp": [{"HostIp": "127.0.0.1", "HostPort": "19999"}]},
+            "wrong target": {"9999/tcp": binding["8000/tcp"]},
+        }.items():
+            with self.subTest(label=label), self.assertRaisesRegex(RuntimeError, "127.0.0.1:18000"):
+                release_helper.verify_api_binding(inspect_row(binding, active))
+        with self.assertRaisesRegex(RuntimeError, "127.0.0.1:18000"):
+            release_helper.verify_api_binding(inspect_row({}, binding))
+
+    def test_protects_cache_and_host_proxies_without_caddy(self):
+        names = (*release_helper.TARGETS, release_helper.CACHE, "another-existing-service")
+        protected = {name: {"Id": f"id-{name}", "State": {"StartedAt": "started"}}
+                     for name in names if name not in release_helper.TARGETS}
+        active = b"ActiveState=active\nInvocationID=fixture\n"
+        with patch.object(release_helper, "inspect", return_value=protected) as inspect, \
+                patch.object(release_helper, "execute", side_effect=["\n".join(names).encode(), active, active]) as execute:
+            snapshot, proxies = release_helper.operating_state()
+        inspect.assert_called_once_with(*protected)
+        self.assertEqual(set(snapshot), set(protected))
+        self.assertEqual(set(proxies), {"nginx.service", "xray.service"})
+        self.assertEqual([item.args[2] for item in execute.call_args_list[1:]], ["nginx.service", "xray.service"])
 
 
 class RolloutTests(unittest.TestCase):
@@ -317,7 +351,7 @@ class RolloutTests(unittest.TestCase):
             compose=DEFAULT,
             ensure_workers_stopped=DEFAULT,
             execute=DEFAULT,
-            gateway_ready=DEFAULT,
+            api_ready=DEFAULT,
             image_id=DEFAULT,
             operating_state=DEFAULT,
             preserve_rendered=DEFAULT,

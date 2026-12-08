@@ -25,10 +25,10 @@ WORKER_PROJECT = "tokyo-routed-workers"
 API = "tokyo-single-api-unified-1"
 INDEX = "tokyo-routed-workers-index-1"
 VECTOR = "tokyo-routed-workers-vector-sync-1"
-GATEWAY = "sopilot-preview-20261122-gateway-1"
 CACHE = "tokyo-single-api-document-list-cache-1"
 TARGETS = (API, INDEX, VECTOR)
 PROXIES = ("nginx.service", "xray.service")
+API_HOST_PORT = 18000
 API_REPO = "ghcr.io/heresy0/enterprise-knowledge-tokyo"
 VECTOR_REPO = "ghcr.io/heresy0/sopilot-vector-sync-worker"
 DIGEST = r"sha256:[0-9a-f]{64}"
@@ -280,7 +280,7 @@ def image_id(reference, *, revision=None):
 
 
 def snapshot(config):
-    rows = inspect(*TARGETS, GATEWAY, CACHE)
+    rows = inspect(*TARGETS)
     expected = {
         API: (API_PROJECT, "unified", config.api_project_dir, (config.api_compose_file,)),
         INDEX: (WORKER_PROJECT, "index", config.worker_project_dir, (config.worker_compose_file, config.worker_mounts_file)),
@@ -306,7 +306,7 @@ def runtime_shape(row):
 
 def operating_state():
     names = execute("docker", "ps", "--format", "{{.Names}}").decode().splitlines()
-    require(GATEWAY in names and CACHE in names, "Gateway or document cache is not running")
+    require(CACHE in names, "The document list cache is not running")
     protected_names = [name for name in names if name not in TARGETS]
     containers = {name: (row["Id"], row["State"]["StartedAt"])
                   for name, row in inspect(*protected_names).items()}
@@ -321,15 +321,15 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def gateway_ready():
+def api_ready():
     opener = build_opener(ProxyHandler({}), NoRedirect())
     fingerprints = []
     for prefix in ("", "/erp", "/mes"):
-        address = "http://127.0.0.1:8000" + prefix
+        address = f"http://127.0.0.1:{API_HOST_PORT}" + prefix
         with opener.open(address + "/health/ready", timeout=6) as response:
             status = json.load(response)
             require(response.status == 200 and all(status.get(key) == "up" for key in ("database", "redis", "milvus")),
-                    "A workspace is not ready through the existing gateway")
+                    "A workspace is not ready through the API loopback port")
         with opener.open(address + "/ui/config", timeout=6) as response:
             config = json.load(response)
             require(response.status == 200 and config.get("base_path") == prefix, "A workspace prefix changed")
@@ -358,8 +358,16 @@ def create(config, project, service, *, wait=True):
     compose(config, project, *command, service, timeout=155 if wait else 45)
 
 
+def verify_api_binding(row):
+    expected = {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(API_HOST_PORT)}]}
+    for bindings in (row["HostConfig"].get("PortBindings"), row["NetworkSettings"].get("Ports")):
+        require({port: targets for port, targets in (bindings or {}).items() if targets} == expected,
+                "The unified API must publish only 127.0.0.1:18000 to container port 8000")
+
+
 def verify_runtime(config, baseline, images, expected_refs, *, fresh=False):
     rows = snapshot(config)
+    verify_api_binding(rows[API])
     for name in TARGETS:
         row = rows[name]
         require(row["State"]["Running"] and row["Image"] == images[name] and row["Config"]["Image"] == expected_refs[name]
@@ -417,7 +425,7 @@ def deploy(config, release):
     new_refs = {API: release.api_image, INDEX: release.api_image, VECTOR: release.vector_image}
     baseline = snapshot(config)
     protected = operating_state()
-    gateway = gateway_ready()
+    api_config = api_ready()
     old_ids = {name: image_id(ref) for name, ref in old_refs.items()}
     verify_runtime(config, baseline, old_ids, old_refs)
     old_model = rendered(config)
@@ -444,13 +452,13 @@ def deploy(config, release):
         preserve_rendered(config, old_model, new_refs)
         attempted_api = True
         create(config, API_PROJECT, "unified")
-        require(gateway_ready() == gateway, "Gateway or OIDC metadata changed after API recreation")
+        require(api_ready() == api_config, "Workspace OIDC metadata changed after API recreation")
         started_at = start_workers(config)
         verify_vector(routes, started_at)
         verify_runtime(config, baseline, approved_ids, new_refs, fresh=True)
         require(operating_state() == protected and config.worker_routes_file.read_bytes() == routes_raw,
-                "An existing cache, gateway, proxy or Worker route changed")
-        require(gateway_ready() == gateway, "Gateway or OIDC metadata changed after Worker recreation")
+                "An existing cache, protected service, host proxy or Worker route changed")
+        require(api_ready() == api_config, "Workspace OIDC metadata changed after Worker recreation")
     except BaseException:
         for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
             signal.signal(sig, signal.SIG_IGN)
@@ -469,8 +477,8 @@ def deploy(config, release):
             started_at = start_workers(config)
             verify_vector(routes, started_at)
             verify_runtime(config, baseline, old_ids, old_refs)
-            require(operating_state() == protected and gateway_ready() == gateway,
-                    "Protected services or gateway failed rollback verification")
+            require(operating_state() == protected and api_ready() == api_config,
+                    "Protected services or workspace readiness failed rollback verification")
         except Exception:
             raise RuntimeError("Release failed and rollback could not be verified; inspect the Tokyo projects") from None
         raise RuntimeError("Release failed; original image references, files and runtime checks were restored") from None
