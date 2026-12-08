@@ -4,7 +4,7 @@
 
 ## 东京主机接入
 
-主机固定命令使用 `tokyo-single-api` 的 `unified` 服务和 `tokyo-routed-workers` 的 `index`、`vector-sync` 服务。它沿用现有 Caddy 和文档列表缓存。API Compose JSON 只替换 `services.unified.image`，Worker `compose.env` 只替换 `TOKYO_INDEX_IMAGE`、`TOKYO_VECTOR_IMAGE`。根所有的 `/etc/sopilot-tokyo-deploy.json` 提供下列实际路径。
+主机固定命令使用 `tokyo-single-api` 的 `unified` 服务和 `tokyo-routed-workers` 的 `index`、`vector-sync` 服务。统一 API 只将容器端口 `8000` 发布到东京主机的 `127.0.0.1:18000`，现有 Nginx 从 `8443` 转发到该回环端口。发布期间保持 Nginx、Xray 和文档列表缓存运行。API Compose JSON 只替换 `services.unified.image`，Worker `compose.env` 只替换 `TOKYO_INDEX_IMAGE`、`TOKYO_VECTOR_IMAGE`。根所有的 `/etc/sopilot-tokyo-deploy.json` 提供下列实际路径。
 
 ```json
 {
@@ -24,6 +24,6 @@
 
 ## 验证
 
-在仓库根目录运行 `python -m pytest tests/test_tokyo_apply_release.py tests/test_tokyo_request_release.py -q`。测试模拟 Docker、SSH、就绪和指标接口，不访问实际服务。真实部署经过 GitHub 人工审批后执行。新版本健康检查涵盖三个工作区 `/health/ready` 和每条启用路由的新鲜 Go Worker 成功轮询指标。
+在仓库根目录运行 `python -m pytest tests/test_tokyo_apply_release.py tests/test_tokyo_request_release.py -q`。测试模拟 Docker、SSH、就绪和指标接口。真实部署经过 GitHub 人工审批后执行。发布程序核对 API 仅发布预期回环端口，通过该端口检查三个工作区的 `/health/ready` 和登录配置，并验证每条启用路由的新鲜 Go Worker 成功轮询指标。
 
 发布程序在切换前保存 root 专属的原配置副本，可用于主机断电等中断后的人工核验和恢复。重建后的容器 ID 会变化，回退核对的是原配置字节、原镜像 ID 及就绪状态。
