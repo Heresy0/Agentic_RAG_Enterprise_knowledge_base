@@ -354,7 +354,7 @@ test("manufacturing conditions are user input and changing them starts a new con
   run("resetWorkspace()"); assert.equal($("work-model").value, "");
 });
 
-test("document review publishes the exact version and explicit OCR acknowledgement", async () => {
+test("document review permits blank notes only for publishing and sends the OCR acknowledgement", async () => {
   const { $, run, sandbox } = setup(); const original = sandbox.fetch; let submitted;
   const doc = { id: "doc-review", file_name: "扫描.pdf", version: 2, status: "ready", mime_type: "application/pdf",
     publication: { state: "draft", revision: 4 }, quality: { review_required: true } };
@@ -368,10 +368,13 @@ test("document review publishes the exact version and explicit OCR acknowledgeme
   const all = root => [root, ...root.children.flatMap(all)]; const nodes = all($("document-review-content"));
   assert(nodes.some(n => n.tag === "pre" && n.textContent.includes("<script>")));
   const publish = nodes.find(n => n.textContent === "确认发布");
-  await publish.listeners.click(); assert.equal(submitted, undefined);
-  nodes.find(n => n.tag === "textarea").value = "已核对原件，保留识别限制";
+  nodes.find(n => n.tag === "textarea").value = "   ";
+  for (const title of ["撤回问答使用", "退回待复核"]) {
+    await nodes.find(n => n.textContent === title).listeners.click();
+    assert.equal(submitted, undefined);
+  }
   nodes.find(n => n.tag === "input").checked = true; await publish.listeners.click();
-  assert.deepEqual(submitted, { expected_version: 2, expected_revision: 4, state: "published", review_note: "已核对原件，保留识别限制", acknowledge_ocr: true });
+  assert.deepEqual(submitted, { expected_version: 2, expected_revision: 4, state: "published", review_note: "", acknowledge_ocr: true });
 });
 
 test("late document preview after scope switch cannot restore private text", async () => {
