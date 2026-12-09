@@ -441,6 +441,8 @@ class DocumentIndexingService:
         return len(new_chunks)
 
     def _apply_publication_policy(self, document: KnowledgeDocument) -> None:
+        if document.knowledge_base_id in getattr(self._settings, "manufacturing_publisher_kb_ids", ()):
+            document.metadata_json = {**document.metadata_json, "manufacturing_review_required": True}
         mode = self._session.scalar(select(KnowledgeBase.publication_mode).where(
             KnowledgeBase.tenant_id == document.tenant_id,
             KnowledgeBase.id == document.knowledge_base_id,

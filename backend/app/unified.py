@@ -56,6 +56,8 @@ def _workspace_environment(workspace: str, environ: Mapping[str, str]) -> dict[s
         override = prefix + key
         if override in environ:
             values[key] = environ[override]
+    if workspace != 'erp':
+        values.pop('MANUFACTURING_SHARED_LIBRARY_PUBLISHER_KB_IDS', None)
     values['UNIFIED_WORKSPACE_NAVIGATION'] = 'true'
     return values
 
@@ -76,9 +78,12 @@ def create_unified_app(
         process_env = os.environ if environ is None else environ
         if workspace_apps is None:
             configure_application_logging(process_env.get('LOG_LEVEL', 'INFO').strip().upper() or 'INFO')
+            settings = {name: Settings(environ=_workspace_environment(name, process_env)) for name, _ in WORKSPACES}
+            # 单 API 的 MES 从 ERP 订阅共享库，复用同一批 UUID 确定 ERP 发布范围。
+            settings['erp'].manufacturing_publisher_kb_ids |= settings['mes'].shared_manufacturing_kb_ids
             applications = {
-                name: create_app(Settings(environ=_workspace_environment(name, process_env)), configure_logging=False)
-                for name, _ in WORKSPACES
+                name: create_app(workspace_settings, configure_logging=False)
+                for name, workspace_settings in settings.items()
             }
         else:
             applications = workspace_apps

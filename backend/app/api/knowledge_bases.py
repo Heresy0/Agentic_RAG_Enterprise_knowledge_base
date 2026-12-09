@@ -7,7 +7,6 @@ from fastapi import (
     Query,
     status,
     File,
-    Form,
     Request,
     Response,
     UploadFile,
@@ -80,7 +79,7 @@ from ..documents.document_deletion_service import (
 )
 from ..knowledge.retrieval.chunk_repository import ChunkRepository
 from ..documents.publication import publication, published_predicate, requires_manufacturing_review
-from .document_review import require_writable_documents, shared_library_for
+from .document_review import manufacturing_review_enabled, require_writable_documents, shared_library_for
 from .shared_manufacturing_library import refresh_shared_library
 
 
@@ -150,6 +149,7 @@ def _load_document_list(
     response_model=KnowledgeBaseListResponse,
 )
 def list_accessible_knowledge_bases(
+    request: Request,
     principal: Principal = Depends(
         get_current_principal
     ),
@@ -192,6 +192,8 @@ def list_accessible_knowledge_bases(
                 visibility=knowledge_base.visibility,
                 permission=permission,
                 publication_mode=knowledge_base.publication_mode,
+                manufacturing_review_enabled=manufacturing_review_enabled(request, knowledge_base.id),
+                documents_read_only=shared_library_for(request, knowledge_base.id) is not None,
             )
         )
 
@@ -426,7 +428,6 @@ def upload_knowledge_base_document(
     request: Request,
     response: Response,
     file: UploadFile = File(...),
-    manufacturing_review_required: Annotated[bool, Form()] = False,
     principal: Principal = Depends(
         get_current_principal
     ),
@@ -474,7 +475,7 @@ def upload_knowledge_base_document(
             source=file.file,
             scope=scope,
             created_by_user_id=principal.user_id,
-            manufacturing_review_required=manufacturing_review_required,
+            manufacturing_review_required=manufacturing_review_enabled(request, knowledge_base_id),
             request_id=request_id,
         )
 

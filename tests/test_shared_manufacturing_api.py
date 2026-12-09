@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 
 from backend.app.api import document_review, knowledge_bases, qa
 from backend.app.db.base import Base
@@ -15,8 +15,8 @@ from backend.app.documents.shared_manufacturing_library import SharedManufacturi
 from backend.app.knowledge.answer.models import AnswerResult, Citation
 from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
 from backend.app.security.principal import Principal
-from test_document_publication import indexed
 from test_document_upload_api import _set_principal, _upload_url, api_context
+from test_manufacturing_metadata import payload, prepared
 from test_qa_api import FakeTenantConcurrencyLimiter, FakeTenantRateLimiter
 
 
@@ -44,13 +44,19 @@ def test_erp_release_is_searchable_and_withdrawable_on_mes(api_context, tmp_path
         ))
 
     try:
-        doc_id = indexed(erp)
+        doc_id, manufacturing = prepared(erp)
         document_list = _upload_url(erp)
         path = f"{document_list}/{doc_id}"
         mes.app.include_router(document_review.router)
         mes.app.include_router(qa.router)
         mes.app.state.shared_manufacturing_library = SharedManufacturingLibrary(publisher, [mes.knowledge_base_id], storage)
+        mes.app.state.settings.manufacturing_publisher_kb_ids = frozenset({mes.knowledge_base_id})
         with mes.session_factory.begin() as session:
+            grant = session.scalar(select(KnowledgeBaseUserGrant).where(
+                KnowledgeBaseUserGrant.user_id == mes.editor.user_id,
+                KnowledgeBaseUserGrant.knowledge_base_id == mes.knowledge_base_id,
+            ))
+            grant.permission = "admin"
             session.add(DocumentListRevision(
                 tenant_id=mes.tenant_id, knowledge_base_id=mes.knowledge_base_id, revision=uuid4(),
             ))
@@ -78,9 +84,27 @@ def test_erp_release_is_searchable_and_withdrawable_on_mes(api_context, tmp_path
         with TestClient(erp.app) as erp_client, TestClient(mes.app) as mes_client:
             question = dict(question="校准前要做什么？", knowledge_base_id=str(mes.knowledge_base_id))
             release = dict(expected_version=1, expected_revision=1, state="published", review_note="已确认原文")
+            erp_library = erp_client.get("/api/knowledge-bases").json()["items"][0]
+            assert erp_library["manufacturing_review_enabled"] is True
+            assert erp_library["documents_read_only"] is False
+            mes_library = mes_client.get("/api/knowledge-bases").json()["items"][0]
+            assert mes_library["manufacturing_review_enabled"] is False
+            assert mes_library["documents_read_only"] is True
+            assert mes_library["permission"] == "admin"
+            assert mes_client.post(document_list, files={"file": ("blocked.txt", b"example")}).status_code == 403
+            assert mes_client.get(path + "/manufacturing-metadata").status_code == 403
+            assert mes_client.put(path + "/manufacturing-metadata", json=payload(manufacturing)).status_code == 403
             assert mes_client.get(document_list).json() == {"items": []}
             assert not mes_client.post("/api/qa", json=question).json()["answerable"]
-            assert erp_client.put(path + "/publication", json=release).status_code == 200
+            assert erp_client.put(path + "/publication", json=release).status_code == 409
+            assert erp_client.put(path + "/manufacturing-metadata", json=payload(manufacturing)).status_code == 200
+            reviewed = erp_client.put(
+                path + "/manufacturing-metadata", json=payload(manufacturing, revision=1, state="reviewed"),
+            )
+            assert reviewed.status_code == 200
+            release["expected_revision"] = reviewed.json()["document"]["publication"]["revision"]
+            published = erp_client.put(path + "/publication", json=release)
+            assert published.status_code == 200
             listed = mes_client.get(document_list)
             assert listed.status_code == 200, listed.text
             assert [row["id"] for row in listed.json()["items"]] == [str(doc_id)]
@@ -99,7 +123,7 @@ def test_erp_release_is_searchable_and_withdrawable_on_mes(api_context, tmp_path
             assert mes_client.get(preview).status_code == 403
             _set_principal(mes, mes.editor)
 
-            release.update(state="withdrawn", expected_revision=2)
+            release.update(state="withdrawn", expected_revision=published.json()["publication"]["revision"])
             def withdraw_during_answer(*args, **kwargs):
                 stale_answer = answer(*args, **kwargs)
                 assert erp_client.put(path + "/publication", json=release).status_code == 200

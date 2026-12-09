@@ -13,8 +13,11 @@ from backend.app.db.models import AuditEvent, DocumentChunk, KnowledgeDocument, 
 from backend.app.manufacturing.metadata import ManufacturingMetadata, SourceAnchor, digest
 
 
-def prepared(c, *, manufacturing_review_required=False, role="instruction"):
-    identifier = indexed(c, manufacturing_review_required=manufacturing_review_required)
+def prepared(c, *, legacy_unmarked=False, role="instruction"):
+    if not legacy_unmarked:
+        c.app.state.settings.manufacturing_publisher_kb_ids = frozenset({c.knowledge_base_id})
+    identifier = indexed(c)
+    c.app.state.settings.manufacturing_publisher_kb_ids = frozenset({c.knowledge_base_id})
     with c.session_factory() as session:
         chunk = session.get(DocumentChunk, "c"*64)
         chunk.vector_generation = "a"*32
@@ -34,23 +37,22 @@ def payload(data, *, revision=0, state="draft", version=1):
                 state=state, review_note="核对当前原文、业务版本及范围")
 
 
-@pytest.mark.parametrize("manufacturing_review_required,role", [
-    (False, "instruction"), (True, "instruction"), (True, "reference"),
+@pytest.mark.parametrize("legacy_unmarked,role", [
+    (True, "instruction"), (False, "instruction"), (False, "reference"),
 ])
-def test_draft_then_review_then_publish_and_edit_invalidates_both_reviews(api_context, manufacturing_review_required, role):
+def test_draft_then_review_then_publish_and_edit_invalidates_both_reviews(api_context, legacy_unmarked, role):
     c = api_context
-    identifier, data = prepared(c, manufacturing_review_required=manufacturing_review_required, role=role)
+    identifier, data = prepared(c, legacy_unmarked=legacy_unmarked, role=role)
     base = urls(c, identifier)
     with TestClient(c.app) as client:
         initial = client.get(base+"/manufacturing-metadata")
         assert initial.status_code == 200 and initial.json()["revision"] == 0
         assert initial.headers["cache-control"] == "no-store"
         document = initial.json()["document"]
-        assert document["manufacturing_review_required"] is manufacturing_review_required
-        if manufacturing_review_required:
-            publish = dict(expected_version=document["version"], expected_revision=document["publication"]["revision"],
-                           state="published")
-            assert client.put(base+"/publication", json=publish).status_code == 409
+        assert document["manufacturing_review_required"] is not legacy_unmarked
+        publish = dict(expected_version=document["version"], expected_revision=document["publication"]["revision"],
+                       state="published")
+        assert client.put(base+"/publication", json=publish).status_code == 409
         anchor_preview = client.get(base+"/review?include_parents=true").json()["items"][0]
         assert anchor_preview["content_hash"] == data["source_anchors"][0]["chunk_content_hash"]
         assert anchor_preview["vector_generation"] == "a"*32 and anchor_preview["parent"] is None
@@ -78,6 +80,28 @@ def test_draft_then_review_then_publish_and_edit_invalidates_both_reviews(api_co
         assert events[-1].details_json == {"document_version": 1, "manufacturing_revision": 3, "review_state": "draft",
                                          "manufacturing_digest": ManufacturingMetadata.model_validate(modified).payload_digest}
         assert "核对当前" not in str(events[-1].details_json)
+
+
+def test_ordinary_library_blocks_metadata_but_does_not_strand_legacy_drafts(api_context):
+    c = api_context
+    identifier, data = prepared(c)
+    base = urls(c, identifier)
+    with TestClient(c.app) as client:
+        saved = client.put(base + "/manufacturing-metadata", json=payload(data))
+        assert saved.status_code == 200
+        c.app.state.settings.manufacturing_publisher_kb_ids = frozenset()
+        assert client.get(base + "/manufacturing-metadata").status_code == 403
+        assert client.put(base + "/manufacturing-metadata", json=payload(data, revision=1)).status_code == 403
+        publication_revision = saved.json()["document"]["publication"]["revision"]
+        released = client.put(base + "/publication", json=dict(
+            expected_version=1, expected_revision=publication_revision, state="published",
+        ))
+        assert released.status_code == 200
+        assert released.json()["publication"]["state"] == "published"
+    with c.session_factory() as session:
+        metadata = session.get(KnowledgeDocument, identifier).metadata_json
+        assert metadata["manufacturing"] == saved.json()["manufacturing"]
+        assert metadata["manufacturing_review_required"] is True
 
 
 @pytest.mark.parametrize("mutation", ["quote", "hash", "chunk", "generation", "extra", "blank_note"])

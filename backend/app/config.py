@@ -149,6 +149,13 @@ class Settings:
                 raise RuntimeError(f"{variable} 必须大于 0 且不超过 60 秒")
             setattr(self, attribute, value)
         self.database_url = required("DATABASE_URL")
+        publisher_ids = getenv("MANUFACTURING_SHARED_LIBRARY_PUBLISHER_KB_IDS", "").strip()
+        try:
+            self.manufacturing_publisher_kb_ids = frozenset(
+                UUID(value.strip()) for value in publisher_ids.split(",")
+            ) if publisher_ids else frozenset()
+        except ValueError:
+            raise RuntimeError("制造共享库发布端知识库 ID 必须为逗号分隔的 UUID。") from None
         self.shared_manufacturing_source_url = getenv("MANUFACTURING_SHARED_LIBRARY_SOURCE_DATABASE_URL", "").strip()
         shared_ids = getenv("MANUFACTURING_SHARED_LIBRARY_KB_IDS", "").strip()
         shared_storage = getenv("MANUFACTURING_SHARED_LIBRARY_SOURCE_STORAGE_DIR", "").strip()
