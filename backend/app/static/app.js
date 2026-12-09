@@ -6,7 +6,7 @@ import { createOpenMESWorkspace } from "./openmes.js";
 const $ = id => document.getElementById(id);
 const statuses = { ready: "已就绪", pending: "等待索引", queued: "排队中", running: "索引中", succeeded: "已完成", failed: "失败", cancelled: "已取消" };
 const permissions = { viewer: "只读", editor: "可编辑", admin: "管理员" };
-const state = { auth: null, config: null, bases: [], kb: null, documents: [], jobs: [], conversations: [], conversationId: null, revision: 0, tab: "qa", asking: false, uploading: false, loading: false, polling: null, deleting: null, feedbackCursor: null, feedbackEpoch: 0, snapshotEpoch: 0 };
+const state = { auth: null, config: null, bases: [], kb: null, documents: [], jobs: [], conversations: [], conversationId: null, revision: 0, tab: "qa", asking: false, uploading: false, savingPublicationMode: false, loading: false, polling: null, deleting: null, feedbackCursor: null, feedbackEpoch: 0, snapshotEpoch: 0 };
 state.mode = "knowledge";
 state.manufacturing = { orders: [], nextCursor: null, orderId: null, context: null, epoch: 0, listEpoch: 0,
   selectionSupported: false, operationId: null, jobCardId: null, operations: [], jobCards: [], jobCursor: null, cardListEpoch: 0 };
@@ -28,6 +28,18 @@ function notice(text = "", error = false) {
   $("notice").classList.toggle("error", error);
 }
 function editable() { return ["editor", "admin"].includes(state.kb?.permission); }
+function canManagePublicationMode() {
+  return !!state.auth?.authenticated && state.kb?.permission === "admin" && !["/erp", "/mes"].includes(state.config?.base_path);
+}
+function documentPublicationHelp() {
+  return state.kb?.publication_mode === "auto"
+    ? "符合条件的普通资料索引完成后自动发布，需复核的资料仍由人工发布。"
+    : "索引完成后须复核发布才用于问答。";
+}
+function renderPublicationMode() {
+  $("publication-mode").value = state.kb?.publication_mode || "manual";
+  $("document-publication-help").textContent = documentPublicationHelp();
+}
 function canAsk() { return !!state.auth?.authenticated && (!!state.kb || state.bases.length > 0); }
 function sameContext(revision) { return revision === state.revision && state.auth.authenticated; }
 function errorNotice(error) {
@@ -79,6 +91,9 @@ function updateControls() {
   $("upload-file").disabled = !editable() || state.uploading || state.loading;
   $("upload-button").disabled = !editable() || !$("upload-file").files.length || state.uploading || state.loading;
   $("upload-button").textContent = state.uploading ? "正在上传…" : "上传并索引";
+  $("publication-mode-form").hidden = !canManagePublicationMode();
+  $("publication-mode").disabled = !canManagePublicationMode() || state.loading || state.savingPublicationMode;
+  $("save-publication-mode").disabled = $("publication-mode").disabled || $("publication-mode").value === (state.kb?.publication_mode || "manual");
   $("refresh-button").disabled = !state.kb || state.loading;
   $("session-button").textContent = state.auth?.authenticated ? `${state.auth.name} · 退出` : "登录工作空间 ↗";
   $("feedback-shared-option").disabled = state.kb ? state.kb.permission !== "admin" : !state.bases.some(kb => kb.permission === "admin");
@@ -117,6 +132,7 @@ function resetWorkspace() {
   $("feedback-view").value = "mine"; $("feedback-rating").value = "";
   clearTimeout(state.polling);
   state.bases = []; state.kb = null; state.documents = []; state.jobs = [];
+  renderPublicationMode();
   state.conversations = []; renderConversations();
   state.loading = false;
   $("kb-list").replaceChildren(element("p", "登录后查看可访问的知识库", "sidebar-empty"));
@@ -186,6 +202,7 @@ async function selectBase(kb) {
   state.loading = true;
   clearTimeout(state.polling);
   state.kb = kb; state.documents = []; state.jobs = [];
+  renderPublicationMode();
   resetFeedback();
   state.conversations = []; renderConversations();
   $("current-kb").textContent = kb?.name || "全部可访问知识库";
@@ -892,6 +909,23 @@ $("token-form").addEventListener("submit", async event => {
   catch (error) { $("login-help").textContent = error.message; }
 });
 $("refresh-button").addEventListener("click", () => refreshDocuments());
+$("publication-mode").addEventListener("change", updateControls);
+$("publication-mode-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!canManagePublicationMode() || $("save-publication-mode").disabled) return;
+  const kb = state.kb, revision = state.revision;
+  const publicationMode = $("publication-mode").value;
+  state.savingPublicationMode = true; updateControls();
+  try {
+    const { data } = await api(`/api/knowledge-bases/${kb.id}/publication-mode`, {
+      method: "PUT", body: JSON.stringify({ publication_mode: publicationMode }),
+    });
+    if (state.kb === kb || state.bases.includes(kb)) kb.publication_mode = data.publication_mode;
+    if (state.kb === kb) renderPublicationMode();
+    if (sameContext(revision)) notice("已保存当前知识库的发布方式。");
+  } catch (error) { if (revision === state.revision) errorNotice(error); }
+  finally { state.savingPublicationMode = false; updateControls(); }
+});
 $("feedback-refresh").addEventListener("click", () => refreshFeedback());
 $("feedback-view").addEventListener("change", () => refreshFeedback());
 $("feedback-rating").addEventListener("change", () => refreshFeedback());
@@ -921,8 +955,8 @@ $("upload-form").addEventListener("submit", async event => {
   try {
     const { data } = await api(`/api/knowledge-bases/${state.kb.id}/documents`, { method: "POST", body: form });
     if (!sameContext(revision)) return;
-    $("upload-status").textContent = "文件已接收，等待索引。索引完成后须复核发布才用于问答。";
-    notice(`已接收「${data.document.file_name}」，正在等待后台索引。完成后请预览复核并发布。`);
+    $("upload-status").textContent = `文件已接收，等待索引。${documentPublicationHelp()}`;
+    notice(`已接收「${data.document.file_name}」，正在等待后台索引。${documentPublicationHelp()}`);
     $("upload-form").reset(); $("selected-file").textContent = "尚未选择文件";
     await refreshDocuments();
   } catch (error) { if (revision === state.revision) { $("upload-status").textContent = "上传未完成，已保留所选文件。请检查错误提示后重试。"; errorNotice(error); } }
