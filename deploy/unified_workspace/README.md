@@ -212,6 +212,8 @@ sum by (result) (increase(enterprise_document_list_cache_reads_total[30m]))
 
 ERP 负责审核、发布和索引，MES 查询同一批已发布的制造资料。启用后，MES 将 ERP 的共享文档和分块投影为本库只读记录，复用原有的知识库列表、检索、引用预览及步骤映射。原件由 ERP 的文档卷提供，MES 以只读方式挂载。
 
+ERP 发布库上传的资料由服务端直接标记为需要制造复核。编辑者在「预览／复核」里登记制造适用性、复核并发布。单 API 部署从 MES 的订阅配置读取这批共享库 UUID。独立部署 ERP API 时，在其 `erp.env` 中设 `MANUFACTURING_SHARED_LIBRARY_PUBLISHER_KB_IDS`，填写与 MES 订阅一致的逗号分隔 UUID；单 API 也可用它补充 ERP 发布范围。
+
 1. 在隔离的 ERP、MES 数据库中选定共享知识库。两边须已有相同的租户及知识库 UUID，并分别核对文档访问授权及工厂业务授权。已复制的演示库可以沿用相同 ID。同步范围按知识库划定，首批可选择包含 HC-A17 指导书、变更通知及首件检验规范的库。
 2. 在私有 `mes.env` 中填写示例文件的三项共享库设置。`MANUFACTURING_SHARED_LIBRARY_SOURCE_DATABASE_URL` 使用 ERP PostgreSQL 的只读账号，授予连接、schema 使用及 `knowledge_bases`、`documents`、`document_chunks`、`document_parents` 四张表的查询权限。`MANUFACTURING_SHARED_LIBRARY_KB_IDS` 填逗号分隔的共享库 UUID。`MANUFACTURING_SHARED_LIBRARY_SOURCE_STORAGE_DIR` 使用附加模板提供的 `/app/shared-manufacturing-documents`。
 3. ERP 和 MES 使用同一个 Milvus 集合及同一嵌入配置。只为 ERP 发布方配置该集合的写凭据。索引 Worker 的向量清理以 ERP 数据库为准，因此启用它前要确认集合里的存量向量均由 ERP 管理。若已有 ERP 索引 Worker，沿用该 Worker。

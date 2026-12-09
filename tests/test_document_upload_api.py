@@ -209,15 +209,17 @@ def _staged_files(
     ]
 
 
-@pytest.mark.parametrize("manufacturing_review_required", [False, True])
-def test_editor_upload_is_accepted_and_queued(
-    api_context: UploadApiContext, manufacturing_review_required: bool,
+@pytest.mark.parametrize("publisher_library", [False, True])
+def test_editor_upload_is_accepted_and_queued_using_library_policy(
+    api_context: UploadApiContext, publisher_library: bool,
 ) -> None:
     _set_principal(api_context, api_context.editor)
+    if publisher_library:
+        api_context.app.state.settings.manufacturing_publisher_kb_ids = frozenset({api_context.knowledge_base_id})
 
     response = TestClient(api_context.app).post(
         _upload_url(api_context),
-        data={"manufacturing_review_required": "true"} if manufacturing_review_required else {},
+        data={"manufacturing_review_required": "false" if publisher_library else "true"},
         files={
             "file": (
                 "研发手册.txt",
@@ -235,7 +237,7 @@ def test_editor_upload_is_accepted_and_queued(
     assert payload["document"]["status"] == "pending"
     assert payload["document"]["version"] == 1
     assert payload["document"]["chunk_count"] == 0
-    assert payload["document"]["manufacturing_review_required"] is manufacturing_review_required
+    assert payload["document"]["manufacturing_review_required"] is publisher_library
     assert "storage_uri" not in payload["document"]
     assert payload["indexing_job"]["status"] == "queued"
     assert payload["indexing_job"]["target_version"] == 1
@@ -268,7 +270,7 @@ def test_editor_upload_is_accepted_and_queued(
     assert document_count == 1
     assert job is not None
     assert str(job.id) == payload["indexing_job"]["id"]
-    assert job.manufacturing_review_required is manufacturing_review_required
+    assert job.manufacturing_review_required is publisher_library
 
 
 def test_viewer_cannot_upload_document(
