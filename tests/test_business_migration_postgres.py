@@ -67,6 +67,10 @@ def test_alembic_graph_upgrade_matches_models_and_preserves_old_rows(database):
     assert expected_head is not None
     with database.begin() as connection:
         ids=seed(connection)
+        legacy_kb_id = uuid4()
+        connection.execute(KnowledgeBase.__table__.insert().values(
+            id=legacy_kb_id, tenant_id=ids[0], name="preserved knowledge base"))
+        connection.execute(text("ALTER TABLE knowledge_bases DROP COLUMN publication_mode"))
         context=MigrationContext.configure(connection,opts={"fn":lambda revisions,_:script._upgrade_revs("head",revisions)})
         with Operations.context(context):
             context.stamp(script,MIGRATION.down_revision)
@@ -79,6 +83,9 @@ def test_alembic_graph_upgrade_matches_models_and_preserves_old_rows(database):
                 c.name for c in model.__table__.constraints if c.__class__.__name__=="CheckConstraint"}
         assert connection.scalar(select(Conversation.title).where(Conversation.id==ids[2]))=="preserved conversation"
         assert connection.scalar(select(QARun.question).where(QARun.id==ids[3]))=="preserved question"
+        row = connection.execute(select(KnowledgeBase.name, KnowledgeBase.publication_mode).where(
+            KnowledgeBase.id == legacy_kb_id)).one()
+        assert row == ("preserved knowledge base", "manual")
 
 
 def test_postgres_composite_constraints_and_historical_scope_survive_revocation(database):
