@@ -39,6 +39,8 @@ class KnowledgeBaseSummary(BaseModel):
     visibility: str
     permission: str
     publication_mode: PublicationMode
+    manufacturing_review_enabled: bool = False
+    documents_read_only: bool = False
 
 
 class KnowledgeBaseListResponse(BaseModel):

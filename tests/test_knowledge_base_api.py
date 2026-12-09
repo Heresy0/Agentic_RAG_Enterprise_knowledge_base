@@ -261,6 +261,7 @@ def test_lists_only_accessible_knowledge_bases(
 
     assert "人力资源部知识库" not in permissions
     assert {item["publication_mode"] for item in items} == {"manual"}
+    assert all(not item["manufacturing_review_enabled"] and not item["documents_read_only"] for item in items)
 
 
 def _grant_knowledge_base_admin(context):

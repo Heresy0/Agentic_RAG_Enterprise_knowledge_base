@@ -28,11 +28,14 @@ function notice(text = "", error = false) {
   $("notice").hidden = !text;
   $("notice").classList.toggle("error", error);
 }
-function editable() { return ["editor", "admin"].includes(state.kb?.permission); }
+function editable() { return !state.kb?.documents_read_only && ["editor", "admin"].includes(state.kb?.permission); }
 function canManagePublicationMode() {
-  return !!state.auth?.authenticated && state.kb?.permission === "admin" && !["/erp", "/mes"].includes(state.config?.base_path);
+  return !!state.auth?.authenticated && state.kb?.permission === "admin" && !state.kb.documents_read_only &&
+    !state.kb.manufacturing_review_enabled && !["/erp", "/mes"].includes(state.config?.base_path);
 }
 function documentPublicationHelp() {
+  if (state.kb?.documents_read_only) return "共享文档由发布工作区维护。";
+  if (state.kb?.manufacturing_review_enabled) return "索引完成后，请在「预览／复核」登记并复核制造标注，再发布。";
   return state.kb?.publication_mode === "auto"
     ? "符合条件的普通资料索引完成后自动发布，需复核的资料仍由人工发布。"
     : "索引完成后须复核发布才用于问答。";
@@ -90,7 +93,6 @@ function updateControls() {
   $("documents-retry").disabled = state.loading;
   $("documents-body").setAttribute("aria-busy", String(state.loading));
   $("upload-file").disabled = !editable() || state.uploading || state.loading;
-  $("upload-manufacturing-review").disabled = $("upload-file").disabled;
   $("upload-button").disabled = !editable() || !$("upload-file").files.length || state.uploading || state.loading;
   $("upload-button").textContent = state.uploading ? "正在上传…" : "上传并索引";
   $("publication-mode-form").hidden = !canManagePublicationMode();
@@ -733,9 +735,11 @@ async function sourceLink(target, kbId, doc, page, valid) {
   });
 }
 async function reviewDocument(doc) {
+  if (!editable()) return;
   clearDocumentReview();
   const revision = state.revision, epoch = documentReviewEpoch, kbId = state.kb.id;
-  const valid = () => sameContext(revision) && epoch === documentReviewEpoch && $("document-review-dialog").open;
+  const needsManufacturing = state.kb.manufacturing_review_enabled === true;
+  const valid = () => sameContext(revision) && editable() && epoch === documentReviewEpoch && $("document-review-dialog").open;
   const target = $("document-review-content"); $("document-review-dialog").showModal();
   $("document-review-status").textContent = "正在加载…";
   const basePath = `/api/knowledge-bases/${kbId}/documents/${doc.id}`;
@@ -758,7 +762,6 @@ async function reviewDocument(doc) {
     const publicationActions = element("div", undefined, "document-review-actions");
     const buttons = [];
     function updateReviewControls() {
-      const needsManufacturing = current.manufacturing_review_required || !!manufacturing;
       const reviewed = manufacturing?.state === "reviewed" && manufacturing.document_version === current.version &&
         manufacturing.document_content_hash === current.content_hash;
       const blocked = annotationDirty || (needsManufacturing && !reviewed);
@@ -768,7 +771,8 @@ async function reviewDocument(doc) {
       const needsOCR = !!current.quality?.review_required;
       if (needsOCR && label.hidden) acknowledged.checked = false;
       label.hidden = !needsOCR;
-      description.textContent = needsOCR ? "存在待复核 OCR，请逐页核对原件。" : "请核对正文、表格、适用范围及版本后发布。";
+      description.textContent = needsOCR ? "存在待复核 OCR，请逐页核对原件。" :
+        needsManufacturing ? "请核对正文、表格、适用范围及版本后发布。" : "请核对正文、表格及版本后发布。";
       publicationHint.textContent = publicationError || (blocked
         ? (annotationDirty ? "制造标注有未保存的修改，请先保存并复核。" : "请先复核当前版本的制造适用性标注。") : "");
       publicationHint.hidden = !publicationHint.textContent;
@@ -777,27 +781,31 @@ async function reviewDocument(doc) {
       }
       if (manufacturingReview) manufacturingReview.element.inert = publicationBusy || stale;
     }
-    manufacturingReview = createManufacturingDocumentReview({
-      createElement: element, api, basePath, doc: preview, valid,
-      notify: notice, allowMutation: () => !publicationBusy && !stale,
-      setBusy: busy => { if (valid()) { annotationBusy = busy; updateReviewControls(); } },
-      onDirtyChange: dirty => { if (valid()) { annotationDirty = dirty; updateReviewControls(); } },
-      onStale: () => { if (valid()) { stale = true; updateReviewControls(); } },
-      onDocumentChanged: (updated, annotation) => {
-        if (!valid()) return;
-        if (updated.version !== preview.version || updated.content_hash !== preview.content_hash) {
-          stale = true;
-        } else {
-          current = updated;
-          manufacturing = annotation;
-          publicationError = "";
-          state.documents = state.documents.map(item => item.id === doc.id ? { ...item, ...updated } : item);
-          renderDocuments();
-        }
-        updateReviewControls();
-      },
-    });
-    target.append(manufacturingReview.element, note, label, publicationHint, publicationActions);
+    if (needsManufacturing) {
+      manufacturingReview = createManufacturingDocumentReview({
+        createElement: element, api, basePath, doc: preview, valid,
+        notify: notice, allowMutation: () => !publicationBusy && !stale,
+        setBusy: busy => { if (valid()) { annotationBusy = busy; updateReviewControls(); } },
+        onDirtyChange: dirty => { if (valid()) { annotationDirty = dirty; updateReviewControls(); } },
+        onStale: () => { if (valid()) { stale = true; updateReviewControls(); } },
+        onDocumentChanged: (updated, annotation) => {
+          if (!valid()) return;
+          if (updated.version !== preview.version || updated.content_hash !== preview.content_hash) {
+            stale = true;
+          } else {
+            current = updated;
+            manufacturing = annotation;
+            publicationError = "";
+            state.documents = state.documents.map(item => item.id === doc.id ? { ...item, ...updated } : item);
+            renderDocuments();
+          }
+          updateReviewControls();
+        },
+      });
+      manufacturingReview.element.open = true;
+      target.append(manufacturingReview.element);
+    }
+    target.append(note, label, publicationHint, publicationActions);
     for (const [value, title] of [["published", "确认发布"], ["withdrawn", "撤回问答使用"], ["draft", "退回待复核"]]) {
       const button = element("button", title, "secondary");
       buttons.push([value, button]);
@@ -831,21 +839,24 @@ async function reviewDocument(doc) {
     const append = batch => {
       for (const item of batch.items) {
         const m = item.metadata, text = element("pre", item.content);
-        const cite = element("button", "引用原文", "secondary");
-        const selectionInBlock = () => {
-          const selection = window.getSelection?.();
-          return selection && text.contains(selection.anchorNode) && text.contains(selection.focusNode)
-            ? selection.toString() : "";
-        };
-        let selectedQuote = "";
-        cite.addEventListener("pointerdown", () => { selectedQuote = selectionInBlock(); });
-        cite.addEventListener("click", async () => {
-          const quote = selectedQuote || selectionInBlock() || item.content;
-          selectedQuote = "";
-          if (valid() && !stale && !publicationBusy) await manufacturingReview.addAnchor(item, quote);
-        });
         blocks.append(element("h3", `分块${item.index + 1} · ${m.section_path || "文档说明"}`),
-          element("p", `${m.parser || "原生解析"} · ${m.page_start ? `物理页 ${m.page_start}–${m.page_end}` : "非分页资料"}`, "answer-meta"), text, cite);
+          element("p", `${m.parser || "原生解析"} · ${m.page_start ? `物理页 ${m.page_start}–${m.page_end}` : "非分页资料"}`, "answer-meta"), text);
+        if (manufacturingReview) {
+          const cite = element("button", "引用原文", "secondary");
+          const selectionInBlock = () => {
+            const selection = window.getSelection?.();
+            return selection && text.contains(selection.anchorNode) && text.contains(selection.focusNode)
+              ? selection.toString() : "";
+          };
+          let selectedQuote = "";
+          cite.addEventListener("pointerdown", () => { selectedQuote = selectionInBlock(); });
+          cite.addEventListener("click", async () => {
+            const quote = selectedQuote || selectionInBlock() || item.content;
+            selectedQuote = "";
+            if (valid() && !stale && !publicationBusy) await manufacturingReview.addAnchor(item, quote);
+          });
+          blocks.append(cite);
+        }
         const audit = element("details"); audit.append(element("summary", "清洗与质量记录"), element("pre", JSON.stringify({ cleaning: m.cleaning, quality: m.quality }, null, 2))); blocks.append(audit);
       }
       after = batch.next_after; more.hidden = after === null;
@@ -855,7 +866,7 @@ async function reviewDocument(doc) {
       if (valid()) append(batch);
     } catch (error) { if (valid()) errorNotice(error); } finally { more.disabled = false; } });
     target.append(blocks, more); append(data);
-    if (preview.manufacturing_review_required) await manufacturingReview.load();
+    if (manufacturingReview) await manufacturingReview.load();
   } catch (error) { if (valid()) $("document-review-status").textContent = error.message; }
 }
 function renderDocuments() {
@@ -912,7 +923,8 @@ function renderDocuments() {
 }
 function renderJobs() {
   $("jobs-section").hidden = !editable(); $("jobs-list").replaceChildren();
-  if (editable() && !state.jobs.length) $("jobs-list").append(element("p", "暂无索引任务", "sidebar-empty"));
+  if (!editable()) return;
+  if (!state.jobs.length) $("jobs-list").append(element("p", "暂无索引任务", "sidebar-empty"));
   for (const job of state.jobs) {
     const container = element("div", undefined, "job"), info = element("div", undefined, "job-info");
     const doc = state.documents.find(item => item.id === job.document_id);
@@ -922,6 +934,7 @@ function renderJobs() {
     if (job.status === "failed") {
       const retry = element("button", "重试", "secondary");
       retry.addEventListener("click", async () => {
+        if (!editable()) return;
         const revision = state.revision;
         retry.disabled = true;
         try {
@@ -1027,16 +1040,12 @@ $("upload-form").addEventListener("submit", async event => {
   if (!/\.(pdf|docx|txt|md)$/i.test(file.name)) { notice("请选择 PDF、DOCX、TXT 或 Markdown 文件。", true); return; }
   if (file.size > state.config.max_upload_bytes) { notice("文件超过单次上传大小限制，请选择较小的文件。", true); return; }
   const revision = state.revision;
-  const manufacturingReview = $("upload-manufacturing-review").checked;
   state.uploading = true; $("upload-status").textContent = "正在上传文件，请勿重复提交…"; updateControls();
   const form = new FormData(); form.append("file", file);
-  if (manufacturingReview) form.append("manufacturing_review_required", "true");
   try {
     const { data } = await api(`/api/knowledge-bases/${state.kb.id}/documents`, { method: "POST", body: form });
     if (!sameContext(revision)) return;
-    const help = (manufacturingReview || data.document.manufacturing_review_required)
-      ? "索引完成后，请在「预览／复核」登记并复核制造标注，再发布。"
-      : documentPublicationHelp();
+    const help = documentPublicationHelp();
     $("upload-status").textContent = `文件已接收，等待索引。${help}`;
     notice(`已接收「${data.document.file_name}」，正在等待后台索引。${help}`);
     $("upload-form").reset(); $("selected-file").textContent = "尚未选择文件";
@@ -1047,7 +1056,7 @@ $("upload-form").addEventListener("submit", async event => {
 $("delete-cancel").addEventListener("click", () => $("delete-dialog").close());
 $("delete-confirm").addEventListener("click", async () => {
   const target = state.deleting;
-  if (!target || !sameContext(target.revision)) { $("delete-dialog").close(); return; }
+  if (!target || !editable() || !sameContext(target.revision)) { $("delete-dialog").close(); return; }
   $("delete-confirm").disabled = true;
   try {
     await api(`/api/knowledge-bases/${target.kbId}/documents/${target.document.id}`, { method: "DELETE" });

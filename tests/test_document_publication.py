@@ -14,13 +14,12 @@ from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
 from backend.app.security.retrieval_scope import RetrievalScope
 
 
-def indexed(context, *, ocr=False, manufacturing_review_required=False):
+def indexed(context, *, ocr=False):
     context.app.include_router(router)
     _set_principal(context, context.editor)
     content=b'calibration source'
     with TestClient(context.app) as client:
-        r=client.post(_upload_url(context),files={'file':('policy.txt',content,'text/plain')},
-                      data={'manufacturing_review_required': str(manufacturing_review_required).lower()})
+        r=client.post(_upload_url(context),files={'file':('policy.txt',content,'text/plain')})
         assert r.status_code==202
         identifier=UUID(r.json()['document']['id'])
     with context.session_factory() as s:

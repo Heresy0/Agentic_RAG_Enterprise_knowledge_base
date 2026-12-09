@@ -58,6 +58,20 @@ def require_writable_documents(request: Request, knowledge_base_id: UUID) -> Non
         raise HTTPException(403, "制造共享库由发布端统一维护，当前工作区只读。")
 
 
+def manufacturing_review_enabled(request: Request, knowledge_base_id: UUID) -> bool:
+    settings = getattr(request.app.state, "settings", None)
+    return (
+        knowledge_base_id in getattr(settings, "manufacturing_publisher_kb_ids", ())
+        and shared_library_for(request, knowledge_base_id) is None
+    )
+
+
+def require_manufacturing_review_enabled(request: Request, knowledge_base_id: UUID) -> None:
+    require_writable_documents(request, knowledge_base_id)
+    if not manufacturing_review_enabled(request, knowledge_base_id):
+        raise HTTPException(403, "仅制造共享库发布端可维护制造标注。")
+
+
 def authorized_document(session, principal, kb, identifier, *, permission="editor", lock=False, request=None):
     try:
         AuthorizationService(session).require_permission(principal=principal,
@@ -141,7 +155,7 @@ def update_publication(knowledge_base_id: UUID, document_id: UUID, payload: Publ
             raise HTTPException(409, "仅可发布索引完成且有正文的文档。")
         if (doc.metadata_json or {}).get("quality", {}).get("review_required") and not payload.acknowledge_ocr:
             raise HTTPException(422, "资料含待复核OCR，请核对原件并明确确认识别限制。")
-        if requires_manufacturing_review(doc):
+        if manufacturing_review_enabled(request, knowledge_base_id):
             review = current_review(doc)
             if review is None:
                 raise HTTPException(409, "请先复核当前版本的制造适用性标注。")
@@ -164,6 +178,7 @@ def update_publication(knowledge_base_id: UUID, document_id: UUID, payload: Publ
 def inspect_manufacturing_metadata(knowledge_base_id: UUID, document_id: UUID, request: Request, response: Response,
         principal: Principal = Depends(get_current_principal), session: Session = Depends(get_database_session)):
     response.headers["Cache-Control"] = "no-store"
+    require_manufacturing_review_enabled(request, knowledge_base_id)
     doc = authorized_document(session, principal, knowledge_base_id, document_id, request=request)
     raw = (doc.metadata_json or {}).get("manufacturing")
     return dict(document=summary(doc), manufacturing=raw,
@@ -175,9 +190,9 @@ def update_manufacturing_metadata(knowledge_base_id: UUID, document_id: UUID, pa
         request: Request, response: Response, principal: Principal = Depends(get_current_principal),
         session: Session = Depends(get_database_session)):
     response.headers["Cache-Control"] = "no-store"
+    require_manufacturing_review_enabled(request, knowledge_base_id)
     session.scalar(select(Tenant).where(Tenant.id == principal.tenant_id).with_for_update())
     doc = authorized_document(session, principal, knowledge_base_id, document_id, lock=True)
-    require_writable_documents(request, knowledge_base_id)
     raw = (doc.metadata_json or {}).get("manufacturing")
     revision = raw.get("revision", 0) if isinstance(raw, dict) else 0
     if doc.version != payload.expected_document_version or revision != payload.expected_revision:

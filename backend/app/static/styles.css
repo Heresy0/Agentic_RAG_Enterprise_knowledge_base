@@ -383,14 +383,6 @@ body:not(.guidance-mode) #qa-panel .context-column {
   display: none;
 }
 
-#documents-panel .upload-manufacturing-review {
-  grid-column: 2 / -1;
-  width: fit-content;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
 .manufacturing-review-panel {
   margin: 14px 0;
   padding: 14px;
