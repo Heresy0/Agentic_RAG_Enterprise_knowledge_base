@@ -726,19 +726,22 @@ async function reviewDocument(doc) {
     $("document-review-status").textContent = `${current.file_name} · v${current.version} · ${publicationLabels[current.publication.state] || "待复核"}`;
     target.append(element("p", current.quality.review_required ? "存在待复核OCR，请逐页核对原件；发布不会清除识别限制。" : "请核对正文、表格、适用范围及版本后发布。"));
     sourceLink(target, kbId, current, null, valid);
-    const note = element("textarea"); note.maxLength = 2000; note.placeholder = "填写复核、撤回或退回说明";
+    const note = element("textarea"); note.maxLength = 2000;
+    note.placeholder = "确认发布时选填，撤回或退回时请填写原因";
+    note.setAttribute("aria-label", "复核说明");
     const acknowledged = element("input"); acknowledged.type = "checkbox";
     const label = element("label", "我已核对OCR原件并知悉剩余识别限制"); label.prepend ? label.prepend(acknowledged) : label.append(acknowledged);
     target.append(note); if (current.quality.review_required) target.append(label);
     for (const [value, title] of [["published", "确认发布"], ["withdrawn", "撤回问答使用"], ["draft", "退回待复核"]]) {
       const button = element("button", title, "secondary"); button.disabled = value === "published" && current.status !== "ready";
       button.addEventListener("click", async () => {
-        if (!note.value.trim()) { notice("请先填写复核说明。", true); return; }
+        const reviewNote = note.value.trim();
+        if (value !== "published" && !reviewNote) { notice("撤回或退回时请填写原因。", true); return; }
         button.disabled = true;
         try {
           await api(`/api/knowledge-bases/${kbId}/documents/${doc.id}/publication`, { method: "PUT", body: JSON.stringify({
             expected_version: current.version, expected_revision: current.publication.revision, state: value,
-            review_note: note.value, acknowledge_ocr: acknowledged.checked }) });
+            review_note: reviewNote, acknowledge_ocr: acknowledged.checked }) });
           if (valid()) { clearDocumentReview(); await refreshDocuments(); notice("文档发布状态已更新。"); }
         } catch (error) { if (valid()) errorNotice(error); }
         finally { button.disabled = false; }

@@ -7,7 +7,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -32,15 +32,15 @@ class PublicationInput(BaseModel):
     expected_version: int = Field(ge=1, strict=True)
     expected_revision: int = Field(ge=0, strict=True)
     state: Literal["published", "draft", "withdrawn"]
-    review_note: str = Field(min_length=1, max_length=2000)
+    review_note: str = Field(default="", max_length=2000)
     acknowledge_ocr: bool = False
 
-    @field_validator("review_note")
-    @classmethod
-    def nonblank(cls, value):
-        if not value.strip():
-            raise ValueError("请填写复核或撤回说明。")
-        return value.strip()
+    @model_validator(mode="after")
+    def require_note_when_removing_publication(self):
+        self.review_note = self.review_note.strip()
+        if self.state in ("withdrawn", "draft") and not self.review_note:
+            raise ValueError("撤回或退回待复核时请填写说明。")
+        return self
 
 
 def shared_library_for(request: Request, knowledge_base_id: UUID):
