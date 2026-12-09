@@ -56,6 +56,7 @@ class KnowledgeDocumentSummary(BaseModel):
     updated_at: datetime
     publication: dict = Field(default_factory=dict)
     quality: dict = Field(default_factory=dict)
+    manufacturing_review_required: bool = False
 
 
 class KnowledgeDocumentListResponse(BaseModel):

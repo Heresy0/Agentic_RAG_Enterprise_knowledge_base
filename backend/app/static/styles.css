@@ -382,3 +382,53 @@ body:not(.guidance-mode) #qa-panel .guidance-main,
 body:not(.guidance-mode) #qa-panel .context-column {
   display: none;
 }
+
+#documents-panel .upload-manufacturing-review {
+  grid-column: 2 / -1;
+  width: fit-content;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.manufacturing-review-panel {
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.manufacturing-review-panel > summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.manufacturing-review-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.manufacturing-review-fields label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.manufacturing-review-fields > :is(details, .manufacturing-review-anchors, label:has([name="review_note"])) {
+  grid-column: 1 / -1;
+}
+.manufacturing-review-fields :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+.manufacturing-review-anchors {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.manufacturing-review-actions,
+.document-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}

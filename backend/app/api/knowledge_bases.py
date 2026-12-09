@@ -7,6 +7,7 @@ from fastapi import (
     Query,
     status,
     File,
+    Form,
     Request,
     Response,
     UploadFile,
@@ -78,7 +79,7 @@ from ..documents.document_deletion_service import (
     DocumentNotFoundError,
 )
 from ..knowledge.retrieval.chunk_repository import ChunkRepository
-from ..documents.publication import publication, published_predicate
+from ..documents.publication import publication, published_predicate, requires_manufacturing_review
 from .document_review import require_writable_documents, shared_library_for
 from .shared_manufacturing_library import refresh_shared_library
 
@@ -138,6 +139,7 @@ def _load_document_list(
                 updated_at=document.updated_at,
                 publication=publication(document),
                 quality=(document.metadata_json or {}).get("quality", {}),
+                manufacturing_review_required=requires_manufacturing_review(document),
             )
             for document in documents
         ]
@@ -424,6 +426,7 @@ def upload_knowledge_base_document(
     request: Request,
     response: Response,
     file: UploadFile = File(...),
+    manufacturing_review_required: Annotated[bool, Form()] = False,
     principal: Principal = Depends(
         get_current_principal
     ),
@@ -471,6 +474,7 @@ def upload_knowledge_base_document(
             source=file.file,
             scope=scope,
             created_by_user_id=principal.user_id,
+            manufacturing_review_required=manufacturing_review_required,
             request_id=request_id,
         )
 
@@ -527,6 +531,7 @@ def upload_knowledge_base_document(
             ),
             created_at=document.created_at,
             updated_at=document.updated_at,
+            manufacturing_review_required=requires_manufacturing_review(document),
         ),
         indexing_job=DocumentIndexingJobSummary(
             id=indexing_job.id,

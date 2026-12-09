@@ -95,7 +95,14 @@
           <label>发布方式<select id="publication-mode"><option value="manual">手动发布</option><option value="auto">普通文档索引后自动发布</option></select></label>
           <button id="save-publication-mode" class="secondary" type="submit" disabled>保存发布方式</button>
         </form>
-        <form id="upload-form" class="upload-zone" hidden><div class="upload-symbol" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg></div><div><h3>上传工艺与知识资料</h3><p id="upload-description">支持 PDF、DOCX、TXT、Markdown</p></div><label class="secondary file-picker">选择文件<input id="upload-file" type="file" accept=".pdf,.docx,.txt,.md" disabled></label><button id="upload-button" class="primary" type="submit" disabled>上传并索引</button><p id="upload-status" role="status" class="answer-meta"></p><span id="selected-file">尚未选择文件</span></form>
+        <form id="upload-form" class="upload-zone" hidden>
+          <div class="upload-symbol" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg></div>
+          <div><h3>上传工艺与知识资料</h3><p id="upload-description">支持 PDF、DOCX、TXT、Markdown</p></div>
+          <label class="secondary file-picker">选择文件<input id="upload-file" type="file" accept=".pdf,.docx,.txt,.md" disabled></label>
+          <button id="upload-button" class="primary" type="submit" disabled>上传并索引</button>
+          <label class="upload-manufacturing-review"><input id="upload-manufacturing-review" name="manufacturing_review_required" type="checkbox" disabled>需要制造复核</label>
+          <p id="upload-status" role="status" class="answer-meta"></p><span id="selected-file">尚未选择文件</span>
+        </form>
         <div class="document-filters"><label class="search-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="document-search" type="search" placeholder="搜索文档名称" aria-label="搜索文档名称"></label><label class="filter-label">处理状态<select id="document-processing-filter"><option value="">全部状态</option><option value="processing">索引处理中</option><option value="ready">已就绪</option><option value="failed">失败</option></select></label><label class="filter-label">发布状态<select id="document-filter"><option value="">全部状态</option><option value="published">已发布</option><option value="draft">待复核</option><option value="withdrawn">已撤回</option></select></label><button id="document-clear-filters" class="text-button" type="button" hidden>清除筛选</button></div><p id="document-status" class="answer-meta" role="status" hidden></p><button id="documents-retry" class="secondary" type="button" hidden>重新加载文档</button>
         <div class="section-title document-list-heading"><h3>资料目录 <span id="document-count">0</span></h3><span id="document-publication-help">索引完成后须复核发布才用于问答。</span></div>
         <div class="table-wrap document-table"><table><thead><tr><th scope="col">文档名称</th><th scope="col">处理状态</th><th scope="col">发布状态</th><th>版本 / 分块</th><th>更新时间</th><th>操作</th></tr></thead><tbody id="documents-body"><tr><td colspan="6" class="empty-row">登录并选择知识库后查看文档</td></tr></tbody></table></div>

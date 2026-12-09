@@ -29,7 +29,7 @@ from .document_staging_service import (
 )
 from .managed_document_files import ManagedDocumentFileService
 from ..knowledge.rag import calculate_source_id
-from .publication import pending_publication
+from .publication import is_published, pending_publication, require_review, requires_manufacturing_review
 from ..monitoring.metrics import (
     record_tenant_upload_quota_rejection,
 )
@@ -85,6 +85,7 @@ class DocumentUploadService:
         source: BinaryIO,
         scope: RetrievalScope,
         created_by_user_id: UUID,
+        manufacturing_review_required: bool = False,
         request_id: str | None = None,
     ) -> DocumentUploadResult:
         staged_document = self._staging_service.stage(
@@ -185,6 +186,12 @@ class DocumentUploadService:
                 target_version = document.version
                 self._session.flush()
 
+            if manufacturing_review_required and target_version == document.version:
+                # 新文档或沿用当前内容时现在生效。换版由索引任务在新版本就绪时生效。
+                if not requires_manufacturing_review(document) and is_published(document):
+                    require_review(document)
+                document.metadata_json = {**document.metadata_json, "manufacturing_review_required": True}
+
             # 文档记录、队列任务和上传审计在同一次提交后对其他会话可见。
             indexing_job = self._job_service.create(
                 scope=scope,
@@ -207,6 +214,7 @@ class DocumentUploadService:
                 candidate_size_bytes=(
                     staged_document.size_bytes
                 ),
+                manufacturing_review_required=manufacturing_review_required,
                 target_version=target_version,
                 commit=False,
             )
