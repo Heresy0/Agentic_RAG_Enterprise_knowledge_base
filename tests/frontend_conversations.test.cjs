@@ -208,21 +208,22 @@ test("upload confirmation describes automatic publication and manual exceptions"
   assert.match(h.$("notice").textContent, /policy\.txt.*自动发布/);
 });
 
-test("checking manufacturing review sends the requirement with the uploaded file", async () => {
+test("publisher library upload sends only the file and explains the required manufacturing review", async () => {
   const h = setup();
-  h.run('state.config = {max_upload_bytes: 1024}; state.kb = {id:"kb1", permission:"editor", publication_mode:"auto"}');
+  h.run('state.config = {max_upload_bytes: 1024}; state.kb = {id:"kb1", permission:"editor", publication_mode:"auto", manufacturing_review_enabled:true}');
   h.$("upload-file").files = [new File(["example"], "guide.txt")];
-  h.$("upload-manufacturing-review").checked = true;
   let upload;
   h.sandbox.fetch = async (url, options) => {
     if (options.method !== "POST") return jsonResponse({ items: [] });
     upload = options.body;
     assert.equal(url, "/api/knowledge-bases/kb1/documents");
-    return jsonResponse({ document: { file_name: "guide.txt", manufacturing_review_required: true } });
+    return jsonResponse({ document: { file_name: "guide.txt" } });
   };
   await h.$("upload-form").listeners.submit({ preventDefault() {} });
   assert.equal(upload.get("file").name, "guide.txt");
-  assert.equal(upload.get("manufacturing_review_required"), "true");
+  assert.deepEqual([...upload.keys()], ["file"]);
+  const markup = fs.readFileSync(path.join(__dirname, "../backend/app/static/index.html"), "utf8");
+  assert.doesNotMatch(markup, /manufacturing_review_required|需要制造复核/);
   assert.match(h.$("upload-status").textContent, /复核制造标注.*再发布/);
 });
 
@@ -234,6 +235,32 @@ test("viewers can open published originals without receiving review or deletion 
   assert(!treeText(rows[1]).includes('查看原始PDF'));
   assert(!treeText(h.$('documents-body')).includes('预览／复核'));
   assert(!treeText(h.$('documents-body')).includes('删除'));
+  assert.equal(h.requests.length, 0);
+});
+
+test("MES projected libraries remain document read-only for admins and support questions", async () => {
+  const h = setup();
+  h.run(`state.config = {base_path:"/mes", max_upload_bytes:1024};
+    state.kb = {id:"kb1", permission:"admin", documents_read_only:true};
+    state.documents = [{id:"guide", file_name:"指导书.pdf", mime_type:"application/pdf", status:"ready",
+      version:1, chunk_count:1, updated_at:"2026-12-09T00:00:00Z", publication:{state:"published"}}];
+    state.jobs = [{id:"job", document_id:"guide", status:"failed"}];
+    updateControls(); renderPublicationMode(); renderDocuments(); renderJobs();`);
+  assert.equal(h.run('state.kb.permission'), "admin");
+  assert.equal(h.run('canAsk()'), true);
+  assert.equal(h.$("ask-button").disabled, false);
+  assert.equal(h.$("upload-form").hidden, true);
+  assert.equal(h.$("publication-mode-form").hidden, true);
+  assert.equal(h.$("jobs-section").hidden, true);
+  assert.equal(h.$("jobs-list").children.length, 0);
+  assert.match(h.$("document-publication-help").textContent, /发布工作区维护/);
+  const rows = treeText(h.$("documents-body"));
+  assert.match(rows, /只读.*查看原始PDF/);
+  assert.doesNotMatch(rows, /预览／复核|删除/);
+
+  h.$("upload-file").files = [new File(["example"], "guide.txt")];
+  await h.$("upload-form").listeners.submit({ preventDefault() {} });
+  await h.run('reviewDocument(state.documents[0])');
   assert.equal(h.requests.length, 0);
 });
 
@@ -443,19 +470,22 @@ test("manufacturing conditions are user input and changing them starts a new con
   run("resetWorkspace()"); assert.equal($("work-model").value, "");
 });
 
-test("document review permits blank notes only for publishing and sends the OCR acknowledgement", async () => {
-  const { $, run, sandbox } = setup(); const original = sandbox.fetch; let submitted;
+test("ordinary review ignores historical manufacturing markers and preserves notes and OCR rules", async () => {
+  const { $, run, sandbox, requests } = setup(); const original = sandbox.fetch; let submitted;
   const doc = { id: "doc-review", file_name: "扫描.pdf", version: 2, status: "ready", mime_type: "application/pdf",
-    publication: { state: "draft", revision: 4 }, quality: { review_required: true } };
+    publication: { state: "draft", revision: 4 }, quality: { review_required: true }, manufacturing_review_required: true };
   sandbox.fetch = async (url, options = {}) => {
     if (url.endsWith("/review")) return { ok: true, status: 200, headers: new Headers(), json: async () => ({ document: doc,
       items: [{ content: "<script>不可作为HTML执行</script>", metadata: { parser: "tesseract", page_start: 2, page_end: 2 } }], next_after: null }) };
     if (url.endsWith("/publication")) { submitted = JSON.parse(options.body); return { ok: true, status: 200, headers: new Headers(), json: async () => doc }; }
     return original(url, options);
   };
-  run('state.kb.permission = "editor"'); await run('reviewDocument({ id: "doc-review", version: 2 })');
+  run('state.kb.permission = "editor"; state.kb.manufacturing_review_enabled = false');
+  await run('reviewDocument({ id: "doc-review", version: 2 })');
   const all = root => [root, ...root.children.flatMap(all)]; const nodes = all($("document-review-content"));
   assert(nodes.some(n => n.tag === "pre" && n.textContent.includes("<script>")));
+  assert.doesNotMatch(treeText($("document-review-content")), /制造适用性标注|引用原文/);
+  assert(requests.every(request => !request.url.endsWith("/manufacturing-metadata")));
   const publish = nodes.find(n => n.textContent === "确认发布");
   nodes.find(n => n.tag === "textarea").value = "   ";
   for (const title of ["撤回问答使用", "退回待复核"]) {
@@ -471,7 +501,7 @@ for (const role of ["reference", "instruction"]) test(`${role} documents can be 
   const { $, run, sandbox } = setup();
   const doc = {
     id: "guide", file_name: "现场资料.txt", version: 2, status: "ready", mime_type: "text/plain",
-    content_hash: "d".repeat(64), quality: {}, manufacturing_review_required: true,
+    content_hash: "d".repeat(64), quality: {}, manufacturing_review_required: role === "instruction",
   };
   const content = "适用范围\n首件确认按现场清单完成。";
   const excerpt = role === "reference" ? "首件确认按现场清单完成。" : content;
@@ -509,7 +539,7 @@ for (const role of ["reference", "instruction"]) test(`${role} documents can be 
     }
     return jsonResponse({ items: [] });
   };
-  run('state.kb.permission = "editor"');
+  run('state.kb.permission = "editor"; state.kb.manufacturing_review_enabled = true');
   await run('reviewDocument({ id: "guide", version: 2 })');
   await new Promise(resolve => setImmediate(resolve));
   const root = $("document-review-content"), dialog = $("document-review-dialog");
@@ -596,7 +626,7 @@ test("existing change notices cannot be overwritten by the basic document annota
     if (url.endsWith("/manufacturing-metadata")) return jsonResponse({ document: doc, manufacturing, revision: 2 });
     return jsonResponse({ document: doc, items: [], next_after: null });
   };
-  run('state.kb.permission = "editor"');
+  run('state.kb.permission = "editor"; state.kb.manufacturing_review_enabled = true');
   await run('reviewDocument({ id: "notice", version: 2 })');
   await new Promise(resolve => setImmediate(resolve));
   const text = treeText($("document-review-content"));
@@ -610,6 +640,7 @@ test("late document preview after scope switch cannot restore private text", asy
   const { $, run, sandbox } = setup(); let finish, start;
   const started = new Promise(resolve => { start = resolve; });
   sandbox.fetch = async () => { start(); return new Promise(resolve => { finish = resolve; }); };
+  run('state.kb.permission = "editor"');
   const pending = run('reviewDocument({ id: "private", version: 1 })');
   await started;
   run('clearConversation(); state.revision += 1');

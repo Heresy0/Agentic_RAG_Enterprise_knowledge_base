@@ -223,10 +223,12 @@ def test_reindex_refreshes_source_policy_but_preserves_governed_relations(sessio
     assert doc.metadata_json["policy"]["rule_scope"] == "Webhook重试"
 
 
+@pytest.mark.parametrize("publisher_library", [False, True])
 def test_indexes_file_and_skips_unchanged_file(
     session: Session,
     scope_data: ScopeData,
     tmp_path,
+    publisher_library: bool,
 ) -> None:
     session.get(KnowledgeBase, scope_data.technology_kb_id).publication_mode = "auto"
     session.commit()
@@ -237,9 +239,12 @@ def test_indexes_file_and_skips_unchanged_file(
     )
 
     embeddings = FakeEmbeddings()
+    settings = _settings()
+    if publisher_library:
+        settings.manufacturing_publisher_kb_ids = frozenset({scope_data.technology_kb_id})
     service = DocumentIndexingService(
         session=session,
-        settings=_settings(),
+        settings=settings,
         embeddings=embeddings,
     )
     scope = RetrievalScope(
@@ -275,9 +280,14 @@ def test_indexes_file_and_skips_unchanged_file(
 
     assert document is not None
     assert document.status == "ready"
-    assert publication(document)["state"] == "published"
-    assert publication(document)["method"] == "automatic"
-    assert len(ChunkRepository(session).list_chunks(scope=scope)) == first_count
+    if publisher_library:
+        assert document.metadata_json["manufacturing_review_required"] is True
+        assert publication(document)["state"] == "draft"
+        assert ChunkRepository(session).list_chunks(scope=scope) == []
+    else:
+        assert publication(document)["state"] == "published"
+        assert publication(document)["method"] == "automatic"
+        assert len(ChunkRepository(session).list_chunks(scope=scope)) == first_count
     assert document.metadata_json["quality"]["review_required"] is False
     assert document.metadata_json["quality"]["cleaning"]["trace_count"] > 0
     assert all(chunk.metadata_json["cleaning_version"] == "conservative-v2"
