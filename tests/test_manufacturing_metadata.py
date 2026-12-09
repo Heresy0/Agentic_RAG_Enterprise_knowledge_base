@@ -57,20 +57,28 @@ def test_draft_then_review_then_publish_and_edit_invalidates_both_reviews(api_co
         assert anchor_preview["content_hash"] == data["source_anchors"][0]["chunk_content_hash"]
         assert anchor_preview["vector_generation"] == "a"*32 and anchor_preview["parent"] is None
         assert client.put(base+"/manufacturing-metadata", json=payload(data, state="reviewed")).status_code == 409
-        draft = client.put(base+"/manufacturing-metadata", json=payload(data)); assert draft.status_code == 200
+        draft_input = payload(data)
+        del draft_input["review_note"]
+        draft = client.put(base+"/manufacturing-metadata", json=draft_input)
+        assert draft.status_code == 200
+        assert draft.json()["manufacturing"]["review_note"] == ""
         publish = dict(expected_version=1, expected_revision=draft.json()["document"]["publication"]["revision"],
-                       state="published", review_note="已核对")
+                       state="published")
         assert client.put(base+"/publication", json=publish).status_code == 409
         assert client.put(base+"/manufacturing-metadata", json=payload(data)).status_code == 409
         modified = {**data, "business_revision": "2.0"}
         assert client.put(base+"/manufacturing-metadata", json=payload(modified, revision=1, state="reviewed")).status_code == 409
-        reviewed = client.put(base+"/manufacturing-metadata", json=payload(data, revision=1, state="reviewed"))
+        review_input = {**payload(data, revision=1, state="reviewed"), "review_note": "  \t  "}
+        reviewed = client.put(base+"/manufacturing-metadata", json=review_input)
         assert reviewed.status_code == 200
+        assert reviewed.json()["manufacturing"]["review_note"] == ""
         assert reviewed.json()["manufacturing"]["reviewed_by"] == str(c.editor.user_id)
         publish["expected_revision"] = reviewed.json()["document"]["publication"]["revision"]
         assert client.put(base+"/publication", json=publish).status_code == 200
-        edited = client.put(base+"/manufacturing-metadata", json=payload(modified, revision=2))
+        edited_input = {**payload(modified, revision=2), "review_note": "  核对当前原文及业务版本  "}
+        edited = client.put(base+"/manufacturing-metadata", json=edited_input)
         assert edited.status_code == 200
+        assert edited.json()["manufacturing"]["review_note"] == "核对当前原文及业务版本"
         assert edited.json()["manufacturing"]["state"] == "draft"
         assert edited.json()["manufacturing"]["reviewed_by"] is None
         assert edited.json()["document"]["publication"]["state"] == "draft"
@@ -104,8 +112,8 @@ def test_ordinary_library_blocks_metadata_but_does_not_strand_legacy_drafts(api_
         assert metadata["manufacturing_review_required"] is True
 
 
-@pytest.mark.parametrize("mutation", ["quote", "hash", "chunk", "generation", "extra", "blank_note"])
-def test_invalid_or_cross_source_anchors_cannot_be_saved(api_context, mutation):
+@pytest.mark.parametrize("mutation", ["quote", "hash", "chunk", "generation", "extra", "oversized_note"])
+def test_invalid_metadata_cannot_be_saved(api_context, mutation):
     c = api_context; identifier, data = prepared(c); value = payload(deepcopy(data))
     anchor = value["metadata"]["source_anchors"][0]
     if mutation == "quote": anchor.update(quote="原文没有这条规定", quote_sha256=digest("原文没有这条规定"))
@@ -113,7 +121,7 @@ def test_invalid_or_cross_source_anchors_cannot_be_saved(api_context, mutation):
     elif mutation == "chunk": anchor["chunk_id"] = "b"*64
     elif mutation == "generation": anchor["vector_generation"] = "b"*32
     elif mutation == "extra": value["reviewed_by"] = str(uuid4())
-    else: value["review_note"] = "  "
+    else: value["review_note"] = "x" * 2001
     with TestClient(c.app) as client:
         assert client.put(urls(c, identifier)+"/manufacturing-metadata", json=value).status_code == 422
     with c.session_factory() as session:
