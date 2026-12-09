@@ -1,5 +1,6 @@
 // Real app.js handlers with an in-memory DOM and mocked HTTP responses.
 const assert = require("node:assert/strict");
+const { createHash, webcrypto } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -8,7 +9,7 @@ const { test } = require("node:test");
 class Node {
   constructor(tag = "div") {
     this.tag = tag; this.children = []; this.listeners = {}; this.files = [];
-    this.value = ""; this.textContent = ""; this.hidden = false; this.className = "";
+    this.value = ""; this.checked = false; this.textContent = ""; this.hidden = false; this.className = "";
     const classes = new Set();
     this.classList = { add: v => classes.add(v), remove: v => classes.delete(v), toggle: v => classes.has(v) ? classes.delete(v) : classes.add(v) };
   }
@@ -18,8 +19,10 @@ class Node {
   addEventListener(name, callback) { this.listeners[name] = callback; }
   setAttribute() {}
   scrollIntoView() {}
+  focus() { this.focused = true; }
   reset() {}
   click() { this.clicked = true; return this.listeners.click?.(); }
+  contains(node) { return this === node || this.children.some(child => child?.contains?.(node)); }
   remove() { this.removed = true; }
   close() { this.open = false; }
   showModal() { this.open = true; }
@@ -41,7 +44,7 @@ function setup() {
   const answer = { answer: "令牌过期后重新获取。<script>bad()</script>", answerable: true, citations: [] };
   const sandbox = {
     document: { getElementById: $, createElement: tag => new Node(tag), querySelectorAll: () => [], body: new Node("body") },
-    window: { confirm: () => true }, Headers, FormData, AbortSignal, Intl, URLSearchParams, Blob,
+    window: { confirm: () => true }, Headers, FormData, AbortSignal, Intl, URLSearchParams, Blob, TextEncoder, crypto: webcrypto,
     URL: { createObjectURL: blob => { sandbox.downloadedBlob = blob; return "blob:test"; }, revokeObjectURL: () => {} },
     clearTimeout, setTimeout,
     fetch: async (url, options = {}) => {
@@ -62,7 +65,8 @@ function setup() {
   const qualitySource = fs.readFileSync(path.join(__dirname, "../backend/app/static/quality.js"), "utf8").replace("export function", "function");
   const verificationSource = fs.readFileSync(path.join(__dirname, "../backend/app/static/verification.js"), "utf8").replace("export function", "function");
   const openmesSource = fs.readFileSync(path.join(__dirname, "../backend/app/static/openmes.js"), "utf8").replace("export function", "function");
-  const source = qualitySource + "\n" + verificationSource + "\n" + openmesSource + "\n" + fs.readFileSync(path.join(__dirname, "../backend/app/static/app.js"), "utf8")
+  const annotationSource = fs.readFileSync(path.join(__dirname, "../backend/app/static/manufacturing-document-review.js"), "utf8").replace("export function", "function");
+  const source = [qualitySource, verificationSource, openmesSource, annotationSource].join("\n") + "\n" + fs.readFileSync(path.join(__dirname, "../backend/app/static/app.js"), "utf8")
     .replace(/^import .*;\r?\n/gm, "").replace(/init\(\);\s*$/, "");
   vm.runInContext(source, sandbox);
   vm.runInContext('state.auth = { authenticated: true, epoch: 0, name: "Alice", token: async () => "test" }; state.kb = { id: "kb1", permission: "viewer" };', sandbox);
@@ -194,12 +198,32 @@ test("upload confirmation describes automatic publication and manual exceptions"
   const h = setup();
   h.run('state.config = {max_upload_bytes: 1024}; state.kb = {id:"kb1", permission:"editor", publication_mode:"auto"}');
   h.$("upload-file").files = [new File(["example"], "policy.txt")];
-  h.sandbox.fetch = async (url, options) => jsonResponse(options.method === "POST"
-    ? { document: { file_name: "policy.txt" } }
-    : { items: [] });
+  h.sandbox.fetch = async (url, options) => {
+    if (options.method !== "POST") return jsonResponse({ items: [] });
+    assert.equal(options.body.get("manufacturing_review_required"), null);
+    return jsonResponse({ document: { file_name: "policy.txt" } });
+  };
   await h.$("upload-form").listeners.submit({ preventDefault() {} });
   assert.match(h.$("upload-status").textContent, /索引完成后自动发布.*人工发布/);
   assert.match(h.$("notice").textContent, /policy\.txt.*自动发布/);
+});
+
+test("checking manufacturing review sends the requirement with the uploaded file", async () => {
+  const h = setup();
+  h.run('state.config = {max_upload_bytes: 1024}; state.kb = {id:"kb1", permission:"editor", publication_mode:"auto"}');
+  h.$("upload-file").files = [new File(["example"], "guide.txt")];
+  h.$("upload-manufacturing-review").checked = true;
+  let upload;
+  h.sandbox.fetch = async (url, options) => {
+    if (options.method !== "POST") return jsonResponse({ items: [] });
+    upload = options.body;
+    assert.equal(url, "/api/knowledge-bases/kb1/documents");
+    return jsonResponse({ document: { file_name: "guide.txt", manufacturing_review_required: true } });
+  };
+  await h.$("upload-form").listeners.submit({ preventDefault() {} });
+  assert.equal(upload.get("file").name, "guide.txt");
+  assert.equal(upload.get("manufacturing_review_required"), "true");
+  assert.match(h.$("upload-status").textContent, /复核制造标注.*再发布/);
 });
 
 test("viewers can open published originals without receiving review or deletion controls", () => {
@@ -438,8 +462,148 @@ test("document review permits blank notes only for publishing and sends the OCR 
     await nodes.find(n => n.textContent === title).listeners.click();
     assert.equal(submitted, undefined);
   }
+  assert.equal(nodes.find(n => n.tag === "textarea").focused, true);
   nodes.find(n => n.tag === "input").checked = true; await publish.listeners.click();
   assert.deepEqual(submitted, { expected_version: 2, expected_revision: 4, state: "published", review_note: "", acknowledge_ocr: true });
+});
+
+for (const role of ["reference", "instruction"]) test(`${role} documents can be annotated, reviewed and published in one dialog`, async () => {
+  const { $, run, sandbox } = setup();
+  const doc = {
+    id: "guide", file_name: "现场资料.txt", version: 2, status: "ready", mime_type: "text/plain",
+    content_hash: "d".repeat(64), quality: {}, manufacturing_review_required: true,
+  };
+  const content = "适用范围\n首件确认按现场清单完成。";
+  const excerpt = role === "reference" ? "首件确认按现场清单完成。" : content;
+  const chunk = { id: "a".repeat(64), index: 0, content, content_hash: createHash("sha256").update(content).digest("hex"),
+    vector_generation: "b".repeat(32), metadata: { section_path: "首件确认" } };
+  let publication = { state: "draft", revision: 4 }, manufacturing = null;
+  const writes = [];
+  const currentDocument = () => ({ ...doc, quality: { ...doc.quality }, publication: { ...publication } });
+  sandbox.fetch = async (url, options = {}) => {
+    if (url.includes("/review")) return jsonResponse({ document: currentDocument(), items: [chunk], next_after: null });
+    if (url.endsWith("/manufacturing-metadata")) {
+      const previousRevision = manufacturing?.revision || 0;
+      if (options.method !== "PUT") return jsonResponse({ document: currentDocument(), manufacturing, revision: previousRevision });
+      const body = JSON.parse(options.body);
+      writes.push(body);
+      assert.equal(body.expected_document_version, doc.version);
+      assert.equal(body.expected_revision, previousRevision);
+      manufacturing = {
+        revision: previousRevision + 1, state: body.state, data: structuredClone(body.metadata),
+        data_sha256: "f".repeat(64), document_version: doc.version, document_content_hash: doc.content_hash,
+        reviewed_by: body.state === "reviewed" ? "editor-1" : null,
+        reviewed_at: body.state === "reviewed" ? "2026-12-09T09:30:00+08:00" : null,
+        review_note: body.review_note,
+      };
+      publication = { ...publication, revision: publication.revision + 1 };
+      return jsonResponse({ document: currentDocument(), manufacturing, revision: manufacturing.revision });
+    }
+    if (url.endsWith("/publication")) {
+      const body = JSON.parse(options.body);
+      writes.push(body);
+      assert.equal(manufacturing.state, "reviewed");
+      assert.equal(body.expected_revision, publication.revision);
+      publication = { state: body.state, revision: publication.revision + 1 };
+      return jsonResponse(currentDocument());
+    }
+    return jsonResponse({ items: [] });
+  };
+  run('state.kb.permission = "editor"');
+  await run('reviewDocument({ id: "guide", version: 2 })');
+  await new Promise(resolve => setImmediate(resolve));
+  const root = $("document-review-content"), dialog = $("document-review-dialog");
+  const all = node => [node, ...node.children.flatMap(all)];
+  const button = text => all(root).find(node => node.tag === "button" && node.textContent === text);
+  const field = name => all(root).find(node => node.name === name);
+  const set = (name, value) => {
+    const node = field(name);
+    assert(node, `missing field ${name}`);
+    node.value = value;
+    node.listeners.input?.({ target: node });
+    node.listeners.change?.({ target: node });
+  };
+  assert.equal(button("确认发布").disabled, true);
+  assert.equal(button("复核标注").disabled, true);
+
+  set("document_role", role);
+  set("document_code", "TR-101");
+  set("document_family_id", "TR-101");
+  set("business_revision", "A");
+  set("source_kind", "formal_document");
+  if (role === "instruction") {
+    set("scope_kind", "product_operation");
+    set("product_models", "MODEL-A");
+    set("operation_codes", "OP-20");
+  } else set("scope_kind", "company");
+  set("review_note", "已核对文档及适用范围");
+  if (role === "reference") {
+    const preview = all(root).find(node => node.tag === "pre" && node.textContent === content);
+    assert(preview);
+    sandbox.window.getSelection = () => ({ anchorNode: preview, focusNode: preview, toString: () => excerpt });
+    button("引用原文").listeners.pointerdown();
+    sandbox.window.getSelection = () => null;
+  }
+  await button("引用原文").click();
+  await button("保存标注草稿").click();
+
+  assert.equal(writes.length, 1);
+  const draft = writes[0];
+  assert.equal(draft.state, "draft");
+  assert.equal(draft.metadata.document_role, role);
+  assert.equal(draft.metadata.scope_kind, role === "instruction" ? "product_operation" : "company");
+  if (role === "instruction") {
+    assert.deepEqual(draft.metadata.product_models, ["MODEL-A"]);
+    assert.deepEqual(draft.metadata.operation_codes, ["OP-20"]);
+  }
+  assert.equal(draft.metadata.source_anchors[0].quote, excerpt);
+  assert.equal(draft.metadata.source_anchors[0].chunk_id, chunk.id);
+  assert.equal(draft.metadata.source_anchors[0].chunk_content_hash, chunk.content_hash);
+  assert.equal(draft.metadata.source_anchors[0].vector_generation, chunk.vector_generation);
+  assert.equal(draft.metadata.source_anchors[0].quote_sha256, createHash("sha256").update(excerpt).digest("hex"));
+  assert.equal(dialog.open, true);
+  assert.equal(button("确认发布").disabled, true);
+
+  set("business_revision", "unsaved");
+  assert.equal(button("复核标注").disabled, true);
+  set("business_revision", "A");
+  assert.equal(button("复核标注").disabled, false);
+  await button("复核标注").click();
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].state, "reviewed");
+  assert.equal(writes[1].expected_revision, 1);
+  assert.deepEqual(writes[1].metadata, draft.metadata);
+  assert.equal(dialog.open, true);
+  assert.equal(button("确认发布").disabled, false);
+
+  await button("确认发布").click();
+  assert.deepEqual(writes[2], { expected_version: 2, expected_revision: 6, state: "published",
+    review_note: "", acknowledge_ocr: false });
+  assert.equal(dialog.open, false);
+});
+
+test("existing change notices cannot be overwritten by the basic document annotation form", async () => {
+  const { $, run, sandbox } = setup();
+  const doc = { id: "notice", file_name: "流程变更通知.txt", version: 2, status: "ready", mime_type: "text/plain",
+    content_hash: "d".repeat(64), quality: {}, manufacturing_review_required: true,
+    publication: { state: "draft", revision: 4 } };
+  const manufacturing = { revision: 2, state: "reviewed", document_version: 2, document_content_hash: doc.content_hash,
+    reviewed_by: "editor-1", reviewed_at: "2026-12-09T09:30:00+08:00", data_sha256: "f".repeat(64),
+    review_note: "已复核原切换规则", data: { document_role: "change_notice", rules: [{ rule_id: "existing-rule" }] } };
+  const requests = [];
+  sandbox.fetch = async (url, options = {}) => {
+    requests.push({ url, method: options.method || "GET" });
+    if (url.endsWith("/manufacturing-metadata")) return jsonResponse({ document: doc, manufacturing, revision: 2 });
+    return jsonResponse({ document: doc, items: [], next_after: null });
+  };
+  run('state.kb.permission = "editor"');
+  await run('reviewDocument({ id: "notice", version: 2 })');
+  await new Promise(resolve => setImmediate(resolve));
+  const text = treeText($("document-review-content"));
+  assert.match(text, /制造适用性标注/);
+  assert.doesNotMatch(text, /保存标注草稿|复核标注/);
+  assert(requests.some(request => request.url.endsWith("/manufacturing-metadata")));
+  assert(requests.every(request => request.method === "GET"));
 });
 
 test("late document preview after scope switch cannot restore private text", async () => {

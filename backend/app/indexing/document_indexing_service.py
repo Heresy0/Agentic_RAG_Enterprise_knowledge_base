@@ -231,6 +231,7 @@ class DocumentIndexingService:
         candidate_mime_type: str,
         candidate_content_hash: str,
         final_storage_uri: str,
+        manufacturing_review_required: bool = False,
     ) -> int:
         """把暂存候选文件写入指定文档和目标版本。"""
         if target_version < 1:
@@ -277,6 +278,7 @@ class DocumentIndexingService:
             current = self._candidate_is_current(
                 document=document,
                 target_version=target_version,
+                manufacturing_review_required=manufacturing_review_required,
                 candidate_file_name=(
                     candidate_file_name
                 ),
@@ -348,6 +350,7 @@ class DocumentIndexingService:
             if self._candidate_is_current(
                 document=document,
                 target_version=target_version,
+                manufacturing_review_required=manufacturing_review_required,
                 candidate_file_name=(
                     candidate_file_name
                 ),
@@ -424,6 +427,8 @@ class DocumentIndexingService:
                     self._settings.embedding_model
                 ),
             }
+            if manufacturing_review_required:
+                document.metadata_json = {**document.metadata_json, "manufacturing_review_required": True}
 
             publish_parents(self._session, document, new_chunks)
             self._apply_publication_policy(document)
@@ -566,6 +571,7 @@ class DocumentIndexingService:
         candidate_mime_type: str,
         candidate_content_hash: str,
         final_storage_uri: str,
+        manufacturing_review_required: bool,
     ) -> bool:
         if (
             document.status != "ready"
@@ -589,7 +595,8 @@ class DocumentIndexingService:
         metadata = dict(document.metadata_json)
 
         if (
-            metadata.get("chunking_version")
+            (manufacturing_review_required and metadata.get("manufacturing_review_required") is not True)
+            or metadata.get("chunking_version")
             != CHUNKING_VERSION
             or metadata.get("ocr_review_revision") != review_revision(candidate_content_hash)
             or metadata.get("embedding_model")
