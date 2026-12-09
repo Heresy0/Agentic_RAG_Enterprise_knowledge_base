@@ -158,7 +158,7 @@ export function createManufacturingDocumentReview({
     note.name = "review_note";
     note.maxLength = 2000;
     note.value = annotation?.review_note || "";
-    const noteLabel = createElement("label", "制造标注说明（必填）");
+    const noteLabel = createElement("label", "制造标注说明（选填）");
     noteLabel.append(note); fieldset.append(noteLabel);
     const actions = createElement("div", undefined, "manufacturing-review-actions");
     save = createElement("button", "保存标注草稿", "secondary");
@@ -182,7 +182,6 @@ export function createManufacturingDocumentReview({
     if (!mutationAllowed() || (state === "reviewed" ? review.disabled : save.disabled)) return;
     const reviewNote = note.value.trim();
     const data = state === "reviewed" ? annotation.data : metadata();
-    if (!reviewNote) return setMessage("请填写制造标注说明。", true);
     if (identityFields.some(key => !data[key])) return setMessage("请填写文件系列编号、文件编号和业务版次。", true);
     if (data.scope_kind !== "company" && (!data.product_models.length || !data.operation_codes.length)) {
       return setMessage("请填写适用的产品型号和工序代码。", true);

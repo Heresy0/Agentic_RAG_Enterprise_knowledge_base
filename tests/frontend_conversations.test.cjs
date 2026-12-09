@@ -555,6 +555,7 @@ for (const role of ["reference", "instruction"]) test(`${role} documents can be 
   };
   assert.equal(button("确认发布").disabled, true);
   assert.equal(button("复核标注").disabled, true);
+  assert.match(treeText(root), /制造标注说明（选填）/);
 
   set("document_role", role);
   set("document_code", "TR-101");
@@ -566,7 +567,7 @@ for (const role of ["reference", "instruction"]) test(`${role} documents can be 
     set("product_models", "MODEL-A");
     set("operation_codes", "OP-20");
   } else set("scope_kind", "company");
-  set("review_note", "已核对文档及适用范围");
+  if (role === "instruction") set("review_note", "   ");
   if (role === "reference") {
     const preview = all(root).find(node => node.tag === "pre" && node.textContent === content);
     assert(preview);
@@ -580,6 +581,7 @@ for (const role of ["reference", "instruction"]) test(`${role} documents can be 
   assert.equal(writes.length, 1);
   const draft = writes[0];
   assert.equal(draft.state, "draft");
+  assert.equal(draft.review_note, "");
   assert.equal(draft.metadata.document_role, role);
   assert.equal(draft.metadata.scope_kind, role === "instruction" ? "product_operation" : "company");
   if (role === "instruction") {
@@ -601,6 +603,7 @@ for (const role of ["reference", "instruction"]) test(`${role} documents can be 
   await button("复核标注").click();
   assert.equal(writes.length, 2);
   assert.equal(writes[1].state, "reviewed");
+  assert.equal(writes[1].review_note, "");
   assert.equal(writes[1].expected_revision, 1);
   assert.deepEqual(writes[1].metadata, draft.metadata);
   assert.equal(dialog.open, true);
