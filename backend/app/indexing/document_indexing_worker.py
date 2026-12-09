@@ -141,6 +141,7 @@ class DocumentIndexingWorker:
                     final_storage_uri=(
                         document.storage_uri
                     ),
+                    manufacturing_review_required=job.manufacturing_review_required,
                 )
 
         except Exception as exc:

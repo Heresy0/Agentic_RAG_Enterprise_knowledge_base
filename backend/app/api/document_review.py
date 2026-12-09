@@ -15,13 +15,18 @@ from ..audit_service import AuditService
 from ..db.dependencies import get_database_session
 from ..db.models import DocumentChunk, DocumentIndexingJob, DocumentParent, KnowledgeDocument, Tenant
 from ..documents.managed_document_files import ManagedDocumentFileService, ManagedDocumentPathError
-from ..documents.publication import is_published, publication, reviewed_publication
+from ..documents.publication import (
+    is_published,
+    publication,
+    require_review,
+    requires_manufacturing_review,
+    reviewed_publication,
+)
 from ..security.authorization import AuthorizationDenied, AuthorizationService
 from ..security.dependencies import get_current_principal
 from ..security.principal import Principal
 from ..security.retrieval_scope import RetrievalScope
 from ..manufacturing.metadata import (MetadataInput, ManufacturingReview, current_review, validate_anchors)
-from ..documents.publication import require_review
 from .shared_manufacturing_library import refresh_shared_library
 
 router = APIRouter(prefix="/api/knowledge-bases", tags=["document-review"])
@@ -77,6 +82,7 @@ def summary(doc):
     return dict(id=doc.id, file_name=doc.file_name, status=doc.status, version=doc.version,
         mime_type=doc.mime_type, content_hash=doc.content_hash, publication=publication(doc),
         quality=(doc.metadata_json or {}).get("quality", {}),
+        manufacturing_review_required=requires_manufacturing_review(doc),
         chunk_count=(doc.metadata_json or {}).get("chunk_count", 0))
 
 
@@ -135,7 +141,7 @@ def update_publication(knowledge_base_id: UUID, document_id: UUID, payload: Publ
             raise HTTPException(409, "仅可发布索引完成且有正文的文档。")
         if (doc.metadata_json or {}).get("quality", {}).get("review_required") and not payload.acknowledge_ocr:
             raise HTTPException(422, "资料含待复核OCR，请核对原件并明确确认识别限制。")
-        if "manufacturing" in (doc.metadata_json or {}):
+        if requires_manufacturing_review(doc):
             review = current_review(doc)
             if review is None:
                 raise HTTPException(409, "请先复核当前版本的制造适用性标注。")

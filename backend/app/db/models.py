@@ -3,6 +3,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -639,6 +640,13 @@ class DocumentIndexingJob(TimestampMixin, Base):
         nullable=False,
         default=0,
         server_default=text("0"),
+    )
+
+    manufacturing_review_required: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
     )
 
     target_version: Mapped[int] = mapped_column(

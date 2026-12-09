@@ -80,6 +80,7 @@ class DocumentIndexingJobService:
         candidate_content_hash: str,
         target_version: int,
         candidate_size_bytes: int = 0,
+        manufacturing_review_required: bool = False,
         max_attempts: int = 3,
         commit: bool = True,
     ) -> DocumentIndexingJob:
@@ -179,6 +180,7 @@ class DocumentIndexingJobService:
                 candidate_size_bytes=(
                     candidate_size_bytes
                 ),
+                manufacturing_review_required=manufacturing_review_required,
                 target_version=target_version,
                 status="queued",
                 attempt_count=0,

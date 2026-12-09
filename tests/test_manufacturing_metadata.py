@@ -13,17 +13,18 @@ from backend.app.db.models import AuditEvent, DocumentChunk, KnowledgeDocument, 
 from backend.app.manufacturing.metadata import ManufacturingMetadata, SourceAnchor, digest
 
 
-def prepared(c):
-    identifier = indexed(c)
+def prepared(c, *, manufacturing_review_required=False, role="instruction"):
+    identifier = indexed(c, manufacturing_review_required=manufacturing_review_required)
     with c.session_factory() as session:
         chunk = session.get(DocumentChunk, "c"*64)
         chunk.vector_generation = "a"*32
         chunk.content_hash = digest(chunk.content)
         anchor = SourceAnchor(chunk_id=chunk.id, vector_generation=chunk.vector_generation,
             chunk_content_hash=chunk.content_hash, quote=chunk.content, quote_sha256=digest(chunk.content))
+        scope = dict(scope_kind="company") if role == "reference" else dict(
+            scope_kind="product_operation", product_models=("HC-A17",), operation_codes=("OP-20",))
         data = ManufacturingMetadata(document_family_id="calibration", document_code="CAL-01", business_revision="1.0",
-            source_kind="formal_document", document_role="instruction", scope_kind="product_operation",
-            product_models=("HC-A17",), operation_codes=("OP-20",), source_anchors=(anchor,))
+            source_kind="formal_document", document_role=role, source_anchors=(anchor,), **scope)
         session.commit()
     return identifier, data.model_dump(mode="json")
 
@@ -33,12 +34,23 @@ def payload(data, *, revision=0, state="draft", version=1):
                 state=state, review_note="核对当前原文、业务版本及范围")
 
 
-def test_draft_then_review_then_publish_and_edit_invalidates_both_reviews(api_context):
-    c = api_context; identifier, data = prepared(c); base = urls(c, identifier)
+@pytest.mark.parametrize("manufacturing_review_required,role", [
+    (False, "instruction"), (True, "instruction"), (True, "reference"),
+])
+def test_draft_then_review_then_publish_and_edit_invalidates_both_reviews(api_context, manufacturing_review_required, role):
+    c = api_context
+    identifier, data = prepared(c, manufacturing_review_required=manufacturing_review_required, role=role)
+    base = urls(c, identifier)
     with TestClient(c.app) as client:
         initial = client.get(base+"/manufacturing-metadata")
         assert initial.status_code == 200 and initial.json()["revision"] == 0
         assert initial.headers["cache-control"] == "no-store"
+        document = initial.json()["document"]
+        assert document["manufacturing_review_required"] is manufacturing_review_required
+        if manufacturing_review_required:
+            publish = dict(expected_version=document["version"], expected_revision=document["publication"]["revision"],
+                           state="published")
+            assert client.put(base+"/publication", json=publish).status_code == 409
         anchor_preview = client.get(base+"/review?include_parents=true").json()["items"][0]
         assert anchor_preview["content_hash"] == data["source_anchors"][0]["chunk_content_hash"]
         assert anchor_preview["vector_generation"] == "a"*32 and anchor_preview["parent"] is None
