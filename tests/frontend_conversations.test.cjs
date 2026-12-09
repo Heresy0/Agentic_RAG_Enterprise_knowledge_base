@@ -137,6 +137,71 @@ test("document filters search only the loaded scope and keep totals from that sc
   assert.equal(h.requests.length, 0);
 });
 
+test("ordinary knowledge base admins can save a publication mode", async () => {
+  const h = setup(), original = h.sandbox.fetch;
+  h.sandbox.fetch = async (url, options = {}) => {
+    if (url.endsWith("/publication-mode")) {
+      const body = JSON.parse(options.body);
+      h.requests.push({ url, method: options.method, body });
+      return jsonResponse(body);
+    }
+    return original(url, options);
+  };
+  await h.run('selectBase({id:"kb1", name:"资料", permission:"admin", publication_mode:"manual"})');
+  assert.equal(h.$("publication-mode-form").hidden, false);
+  assert.equal(h.$("publication-mode").value, "manual");
+  assert.equal(h.$("save-publication-mode").disabled, true);
+
+  h.$("publication-mode").value = "auto";
+  h.$("publication-mode").listeners.change();
+  assert.equal(h.$("save-publication-mode").disabled, false);
+  await h.$("publication-mode-form").listeners.submit({ preventDefault() {} });
+  assert.deepEqual(h.requests.find(r => r.method === "PUT"), {
+    url: "/api/knowledge-bases/kb1/publication-mode", method: "PUT", body: { publication_mode: "auto" },
+  });
+  assert.match(h.$("document-publication-help").textContent, /索引完成后自动发布.*人工发布/);
+  assert.equal(h.$("save-publication-mode").disabled, true);
+
+  h.run('state.kb.permission = "editor"; updateControls()');
+  assert.equal(h.$("publication-mode-form").hidden, true);
+  h.run('state.kb.permission = "admin"; state.config = {base_path: "/erp"}; updateControls()');
+  assert.equal(h.$("publication-mode-form").hidden, true);
+});
+
+test("a late publication mode update stays scoped to its original knowledge base", async () => {
+  const h = setup();
+  h.run('var libraryA = {id:"a", name:"资料 A", permission:"admin", publication_mode:"manual"}; var libraryB = {id:"b", name:"资料 B", permission:"admin", publication_mode:"manual"}; state.bases = [libraryA, libraryB]');
+  await h.run('selectBase(libraryA)');
+  let finishUpdate;
+  h.sandbox.fetch = async url => {
+    if (url === "/api/knowledge-bases/a/publication-mode") return new Promise(resolve => { finishUpdate = resolve; });
+    return jsonResponse({ items: [] });
+  };
+  h.$("publication-mode").value = "auto";
+  h.$("publication-mode").listeners.change();
+  const saving = h.$("publication-mode-form").listeners.submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  await h.run('selectBase(libraryB)');
+  finishUpdate(jsonResponse({ publication_mode: "auto" }));
+  await saving;
+  assert.equal(h.$("publication-mode").value, "manual");
+  assert.doesNotMatch(h.$("notice").textContent, /已保存/);
+  await h.run('selectBase(libraryA)');
+  assert.equal(h.$("publication-mode").value, "auto");
+});
+
+test("upload confirmation describes automatic publication and manual exceptions", async () => {
+  const h = setup();
+  h.run('state.config = {max_upload_bytes: 1024}; state.kb = {id:"kb1", permission:"editor", publication_mode:"auto"}');
+  h.$("upload-file").files = [new File(["example"], "policy.txt")];
+  h.sandbox.fetch = async (url, options) => jsonResponse(options.method === "POST"
+    ? { document: { file_name: "policy.txt" } }
+    : { items: [] });
+  await h.$("upload-form").listeners.submit({ preventDefault() {} });
+  assert.match(h.$("upload-status").textContent, /索引完成后自动发布.*人工发布/);
+  assert.match(h.$("notice").textContent, /policy\.txt.*自动发布/);
+});
+
 test("viewers can open published originals without receiving review or deletion controls", () => {
   const h = setup();
   h.run('state.documents = [{id:"a",file_name:"已发布.pdf",mime_type:"application/pdf",status:"ready",version:1,chunk_count:3,updated_at:"2026-11-16T00:00:00Z",publication:{state:"published"}},{id:"b",file_name:"草稿.pdf",mime_type:"application/pdf",status:"ready",version:1,chunk_count:2,updated_at:"2026-11-16T00:00:00Z",publication:{state:"draft"}}]; renderDocuments()');

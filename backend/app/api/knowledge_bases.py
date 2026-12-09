@@ -25,11 +25,13 @@ from ..db.models import (
     KnowledgeDocument,
     DocumentChunk,
     DocumentListRevision,
+    Tenant,
 )
 from ..schemas import (
     AuditEventListResponse,
     AuditEventSummary,
     KnowledgeBaseListResponse,
+    KnowledgeBasePublicationMode,
     KnowledgeBaseSummary,
     KnowledgeDocumentListResponse,
     KnowledgeDocumentSummary,
@@ -187,10 +189,49 @@ def list_accessible_knowledge_bases(
                 name=knowledge_base.name,
                 visibility=knowledge_base.visibility,
                 permission=permission,
+                publication_mode=knowledge_base.publication_mode,
             )
         )
 
     return KnowledgeBaseListResponse(items=items)
+
+
+@router.put("/{knowledge_base_id}/publication-mode", response_model=KnowledgeBasePublicationMode)
+def update_knowledge_base_publication_mode(
+    knowledge_base_id: UUID,
+    payload: KnowledgeBasePublicationMode,
+    request: Request,
+    principal: Principal = Depends(get_current_principal),
+    session: Session = Depends(get_database_session),
+) -> KnowledgeBasePublicationMode:
+    """更改后续索引完成时使用的文档发布方式。"""
+    # 沿用索引切换时的租户先加锁顺序，提交前切换策略不会与发布决定交错。
+    session.scalar(select(Tenant.id).where(Tenant.id == principal.tenant_id).with_for_update())
+    try:
+        AuthorizationService(session).require_permission(
+            principal=principal, knowledge_base_id=knowledge_base_id, required_permission="admin",
+        )
+    except AuthorizationDenied as exc:
+        raise HTTPException(403, str(exc)) from exc
+    require_writable_documents(request, knowledge_base_id)
+    knowledge_base = session.scalar(select(KnowledgeBase).where(
+        KnowledgeBase.id == knowledge_base_id,
+        KnowledgeBase.tenant_id == principal.tenant_id,
+        KnowledgeBase.status == "active",
+    ).with_for_update().execution_options(populate_existing=True))
+    if knowledge_base is None:
+        raise HTTPException(403, "没有权限访问该知识库。")
+
+    if knowledge_base.publication_mode != payload.publication_mode:
+        knowledge_base.publication_mode = payload.publication_mode
+        AuditService(session).add(
+            tenant_id=principal.tenant_id, actor_user_id=principal.user_id,
+            knowledge_base_id=knowledge_base_id, action="knowledge_base.publication_mode_changed",
+            resource_type="knowledge_base", resource_id=knowledge_base_id, outcome="success",
+            request_id=getattr(request.state, "request_id", None), details={"reason": payload.publication_mode},
+        )
+    session.commit()
+    return payload
 
 
 def _document_chunk_count(

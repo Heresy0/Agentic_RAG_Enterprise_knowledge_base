@@ -11,19 +11,21 @@ from langchain_core.embeddings import Embeddings
 from langchain_core.documents import Document
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
+from ..audit_service import AuditService
 from ..knowledge.keyword_tokenizer import build_keyword_text
 from ..documents.policy_metadata import enrich_chunks
 from ..documents.chunk_quality import summarize_quality
 from ..documents.file_splitter import split_file
 from ..documents.ocr_review import review_revision
 from ..documents.parent_chunks import publish_parents
-from ..documents.publication import require_review
+from ..documents.publication import apply_index_publication
 
 from ..config import Settings
 from ..model_usage import audited_scope
 from ..db.models import (
     EMBEDDING_DIMENSION,
     DocumentChunk,
+    KnowledgeBase,
     KnowledgeDocument,
     Tenant,
 )
@@ -205,8 +207,8 @@ class DocumentIndexingService:
                 ),
             }
 
-            require_review(document)
             publish_parents(self._session, document, new_chunks)
+            self._apply_publication_policy(document)
             self._session.commit()
 
         except Exception:
@@ -423,8 +425,8 @@ class DocumentIndexingService:
                 ),
             }
 
-            require_review(document)
             publish_parents(self._session, document, new_chunks)
+            self._apply_publication_policy(document)
             self._session.commit()
 
         except Exception:
@@ -432,6 +434,20 @@ class DocumentIndexingService:
             raise
 
         return len(new_chunks)
+
+    def _apply_publication_policy(self, document: KnowledgeDocument) -> None:
+        mode = self._session.scalar(select(KnowledgeBase.publication_mode).where(
+            KnowledgeBase.tenant_id == document.tenant_id,
+            KnowledgeBase.id == document.knowledge_base_id,
+            KnowledgeBase.status == "active",
+        ))
+        if apply_index_publication(document, automatic=mode == "auto"):
+            AuditService(self._session).add(
+                tenant_id=document.tenant_id, actor_user_id=None, knowledge_base_id=document.knowledge_base_id,
+                action="document.publication_changed", resource_type="document",
+                resource_id=document.id, outcome="success",
+                details={"document_version": document.version, "reason": "automatic"},
+            )
 
     def _lock_tenant(self, scope):
         tenant = self._session.scalar(select(Tenant).where(Tenant.id == scope.tenant_id).with_for_update())

@@ -24,6 +24,7 @@ from backend.app.db.models import (
     Tenant,
     User,
 )
+from backend.app.documents.publication import publication
 from backend.app.indexing.document_indexing_service import (
     DocumentIndexingService,
 )
@@ -31,6 +32,7 @@ from backend.app.security.retrieval_scope import (
     RetrievalScope,
 )
 from backend.app.knowledge.keyword_tokenizer import build_keyword_text
+from backend.app.knowledge.retrieval.chunk_repository import ChunkRepository
 
 
 class FakeEmbeddings(Embeddings):
@@ -226,6 +228,8 @@ def test_indexes_file_and_skips_unchanged_file(
     scope_data: ScopeData,
     tmp_path,
 ) -> None:
+    session.get(KnowledgeBase, scope_data.technology_kb_id).publication_mode = "auto"
+    session.commit()
     file_path = tmp_path / "研发规范.txt"
     file_path.write_text(
         "星海科技研发规范测试内容。",
@@ -271,6 +275,9 @@ def test_indexes_file_and_skips_unchanged_file(
 
     assert document is not None
     assert document.status == "ready"
+    assert publication(document)["state"] == "published"
+    assert publication(document)["method"] == "automatic"
+    assert len(ChunkRepository(session).list_chunks(scope=scope)) == first_count
     assert document.metadata_json["quality"]["review_required"] is False
     assert document.metadata_json["quality"]["cleaning"]["trace_count"] > 0
     assert all(chunk.metadata_json["cleaning_version"] == "conservative-v2"
@@ -288,6 +295,8 @@ def test_indexes_file_and_skips_unchanged_file(
 def test_ocr_quality_is_persisted_without_guessing_correct_name(session, scope_data, tmp_path, monkeypatch):
     from langchain_core.documents import Document
     from backend.app.documents.chunk_quality import annotate_chunks
+    session.get(KnowledgeBase, scope_data.technology_kb_id).publication_mode = "auto"
+    session.commit()
     path = tmp_path / "扫描件.pdf"
     path.write_bytes(b"fake PDF; parsing is isolated by the test")
     parsed = annotate_chunks([Document(page_content="验证负责人：周末", metadata={
@@ -305,6 +314,8 @@ def test_ocr_quality_is_persisted_without_guessing_correct_name(session, scope_d
     assert document.metadata_json["quality"]["ocr_chunks"] == 1
     assert chunk.metadata_json["quality"]["review_reasons"] == ["ocr_unverified"]
     assert "周末" in chunk.content
+    assert publication(document)["state"] == "draft"
+    assert ChunkRepository(session).list_chunks(scope=scope) == []
 
 
 def test_old_chunking_version_is_rebuilt_only_on_explicit_indexing(session, scope_data, tmp_path):
@@ -395,6 +406,8 @@ def test_embedding_failure_preserves_previous_version(
     scope_data: ScopeData,
     tmp_path,
 ) -> None:
+    session.get(KnowledgeBase, scope_data.technology_kb_id).publication_mode = "auto"
+    session.commit()
     file_path = tmp_path / "稳定文档.txt"
     file_path.write_text(
         "这是已经成功入库的旧版本。",
@@ -425,6 +438,8 @@ def test_embedding_failure_preserves_previous_version(
     assert original_document is not None
 
     original_hash = original_document.content_hash
+    original_publication = dict(publication(original_document))
+    assert original_publication["state"] == "published"
     original_chunk_ids = set(
         session.scalars(
             select(DocumentChunk.id)
@@ -467,3 +482,4 @@ def test_embedding_failure_preserves_previous_version(
     assert preserved_document.content_hash == original_hash
     assert preserved_document.status == "ready"
     assert preserved_chunk_ids == original_chunk_ids
+    assert publication(preserved_document) == original_publication

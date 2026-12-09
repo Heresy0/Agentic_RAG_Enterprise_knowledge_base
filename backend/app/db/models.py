@@ -291,6 +291,13 @@ class KnowledgeBase(TimestampMixin, Base):
         default="active",
     )
 
+    publication_mode: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="manual",
+        server_default=text("'manual'"),
+    )
+
     __table_args__ = (
         UniqueConstraint(
             "tenant_id",
@@ -309,6 +316,10 @@ class KnowledgeBase(TimestampMixin, Base):
         CheckConstraint(
             "status IN ('active', 'disabled')",
             name="ck_knowledge_bases_status",
+        ),
+        CheckConstraint(
+            "publication_mode IN ('manual', 'auto')",
+            name="ck_knowledge_bases_publication_mode",
         ),
         Index(
             "ix_knowledge_bases_tenant_status",
