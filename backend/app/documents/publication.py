@@ -19,6 +19,11 @@ def is_published(document):
     return publication(document).get("state") in ("published", "legacy_published")
 
 
+def requires_manufacturing_review(document: KnowledgeDocument) -> bool:
+    metadata = document.metadata_json or {}
+    return metadata.get("manufacturing_review_required") is True or "manufacturing" in metadata
+
+
 # 为 SQL 查询提供统一的发布条件，与 is_published 对单条记录的可见性约定对应。
 def published_predicate():
     metadata = KnowledgeDocument.metadata_json
@@ -58,7 +63,7 @@ def apply_index_publication(document: KnowledgeDocument, *, automatic: bool) -> 
         document.metadata_json = metadata
         return False
     if (not automatic or document.status != "ready" or not metadata.get("chunk_count")
-            or metadata.get("quality", {}).get("review_required") or "manufacturing" in metadata):
+            or metadata.get("quality", {}).get("review_required") or requires_manufacturing_review(document)):
         require_review(document)
         return False
 

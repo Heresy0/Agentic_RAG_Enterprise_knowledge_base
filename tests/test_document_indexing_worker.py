@@ -53,6 +53,7 @@ class FakeCandidateIndexingService:
         self._session = session
         self._errors = list(errors or [])
         self.calls: list[Path] = []
+        self.manufacturing_review_requirements: list[bool] = []
 
     def index_document_candidate(
         self,
@@ -66,9 +67,11 @@ class FakeCandidateIndexingService:
         candidate_mime_type: str,
         candidate_content_hash: str,
         final_storage_uri: str,
+        manufacturing_review_required: bool = False,
     ) -> int:
         path = Path(file_path).resolve()
         self.calls.append(path)
+        self.manufacturing_review_requirements.append(manufacturing_review_required)
 
         if self._errors:
             raise self._errors.pop(0)
@@ -197,6 +200,7 @@ def _upload(
     *,
     file_name: str,
     content: bytes,
+    manufacturing_review_required: bool = False,
 ) -> DocumentUploadResult:
     return DocumentUploadService(
         session=session,
@@ -207,6 +211,7 @@ def _upload(
         source=BytesIO(content),
         scope=scenario.scope,
         created_by_user_id=scenario.user_id,
+        manufacturing_review_required=manufacturing_review_required,
     )
 
 
@@ -274,15 +279,18 @@ def test_empty_ocr_is_a_permanent_failure_without_automatic_retries(session, sce
     assert not worker.run_once()
 
 
+@pytest.mark.parametrize("manufacturing_review_required", [False, True])
 def test_worker_completes_new_document(
     session: Session,
     scenario: Scenario,
+    manufacturing_review_required: bool,
 ) -> None:
     upload = _upload(
         session,
         scenario,
         file_name="研发规范.txt",
         content=b"new-document",
+        manufacturing_review_required=manufacturing_review_required,
     )
     fake_indexing = FakeCandidateIndexingService(session)
     worker = DocumentIndexingWorker(
@@ -334,6 +342,7 @@ def test_worker_completes_new_document(
     assert job.reservation_released_at is not None
     assert target_path.read_bytes() == b"new-document"
     assert fake_indexing.calls == [target_path]
+    assert fake_indexing.manufacturing_review_requirements == [manufacturing_review_required]
     assert _staged_files(scenario) == []
     assert worker.run_once() is False
 
