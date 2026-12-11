@@ -1,9 +1,12 @@
 import json
 import os
 import re
+from time import monotonic
 
 from openai import OpenAI, OpenAIError
 
+from ..knowledge.request_budget import evidence_deadline
+from ..knowledge.retrieval.reranker import RerankError
 from ..model_usage import ModelCall
 from .search import _has_payment_clause
 
@@ -41,6 +44,45 @@ def payment_excerpt(evidence):
 def _payment_sentences(text):
     return [sentence for part in re.split(r"(?<=[。！？；;])|\n", text)
             if 12 <= len(sentence := part.strip()) <= 350 and _has_payment_clause(sentence)]
+
+
+class RankedPaymentSummary:
+    """Score exact, authorized payment sentences with the configured ranking model."""
+
+    def __init__(self, reranker):
+        self.reranker = reranker
+
+    def select(self, question, rows):
+        selected = {}
+        deadline = monotonic() + 3
+        with evidence_deadline(deadline):
+            for row in rows:
+                if monotonic() >= deadline:
+                    break
+                sources = {}
+                for reference in row["evidence"][:2]:
+                    for quote in _payment_sentences(reference["text"][:700]):
+                        sources.setdefault(quote, reference["chunk_id"])
+                quotes = list(sources)[:12]
+                if not quotes:
+                    continue
+                try:
+                    ranked = self.reranker.rerank(query=question, documents=quotes, top_n=1)
+                except RerankError:
+                    continue
+                if ranked and 0 <= ranked[0].index < len(quotes):
+                    quote = quotes[ranked[0].index]
+                    selected[row["contract_id"]] = {"chunk_id": sources[quote], "text": quote}
+        return selected
+
+
+def configured_payment_summary(reranker):
+    strategy = os.getenv("CONTRACT_SUMMARY_STRATEGY", "chat").strip()
+    if strategy == "chat":
+        return GroundedPaymentSummary.from_environment()
+    if strategy == "rerank" and reranker is not None:
+        return RankedPaymentSummary(reranker)
+    raise RuntimeError("合同归纳模式需使用 chat，或使用已配置重排服务的 rerank。")
 
 
 class GroundedPaymentSummary:

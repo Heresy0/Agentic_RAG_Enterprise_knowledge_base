@@ -17,7 +17,7 @@ from ..knowledge.retrieval.reranker import QwenReranker
 from ..security.oidc import OidcTokenVerifier
 from .api import router
 from .config import ContractSettings, rerank_options
-from .evidence import GroundedPaymentSummary
+from .evidence import configured_payment_summary
 from .models import ContractOutbox, ContractStageRun, ContractTask, utcnow
 from .vectors import ContractVectors
 
@@ -96,10 +96,10 @@ def create_app(settings=None, *, session_factory=None, token_verifier=None, vect
             issuer=config.oidc_issuer, audience=config.oidc_audience, jwks_url=config.oidc_jwks_url,
         )
         app.state.contract_vectors = vectors if settings is not None else ContractVectors.from_environment()
-        summary = payment_summary if settings is not None else GroundedPaymentSummary.from_environment()
-        app.state.payment_summary = summary
         options = rerank_options() if settings is None else None
         app.state.contract_reranker = QwenReranker(**options) if options else reranker
+        summary = payment_summary if settings is not None else configured_payment_summary(app.state.contract_reranker)
+        app.state.payment_summary = summary
         app.state.query_embedding_failures = Counter(
             "contract_query_embedding_failures", "Queries using lexical fallback after embedding failure", registry=registry,
         )
@@ -110,8 +110,8 @@ def create_app(settings=None, *, session_factory=None, token_verifier=None, vect
         finally:
             if redis:
                 redis.close()
-            if summary and payment_summary is None:
-                summary.close()
+            if payment_summary is None and (close_summary := getattr(summary, "close", None)):
+                close_summary()
             if engine is not None:
                 engine.dispose()
 

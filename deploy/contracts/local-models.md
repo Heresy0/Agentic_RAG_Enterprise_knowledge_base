@@ -4,7 +4,7 @@
 
 ## 准备模型
 
-在 Docker Desktop 宿主机的 Ollama 下载 `bge-m3:567m` 和 `qwen2.5:3b`。分别检查兼容 OpenAI 的 `/v1/embeddings` 和 `/v1/chat/completions` 能处理合成中文条款。重排模型使用 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` 的量化 AVX2 导出，运行主机需要支持 AVX2。下载下面两个文件到同一目录并核验 SHA-256。相关文件由模型维护方发布。[冻结模型目录](https://huggingface.co/cross-encoder/mmarco-mMiniLMv2-L12-H384-v1/tree/9b8bd7b40e70f84c2444fa0f6545773ad74c2fa6)
+在 Docker Desktop 宿主机的 Ollama 下载 `bge-m3:567m`，并用合成中文条款检查兼容 OpenAI 的 `/v1/embeddings`。重排模型使用 `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` 的量化 AVX2 导出，运行主机需要支持 AVX2。配置 `CONTRACT_SUMMARY_STRATEGY=rerank` 后，系统用同一个模型单独评分已授权的完整付款候选句，并从原文返回选中的句子。下载下面两个文件到同一目录并核验 SHA-256。相关文件由模型维护方发布。[冻结模型目录](https://huggingface.co/cross-encoder/mmarco-mMiniLMv2-L12-H384-v1/tree/9b8bd7b40e70f84c2444fa0f6545773ad74c2fa6)
 
 | 目录内文件 | SHA-256 |
 | --- | --- |

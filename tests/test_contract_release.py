@@ -12,7 +12,8 @@ from sqlalchemy import MetaData, create_engine, event, inspect, select
 
 from backend.app.contracts.__main__ import upgrade
 from backend.app.contracts.config import ContractSettings
-from backend.app.contracts.evidence import GroundedPaymentSummary, field_clues, payment_excerpt
+from backend.app.contracts.evidence import GroundedPaymentSummary, RankedPaymentSummary, field_clues, payment_excerpt
+from backend.app.knowledge.retrieval.reranker import RerankError, RerankResult
 from backend.app.contracts.main import create_app
 from backend.app.contracts.models import utcnow
 from backend.app.contracts.search import _has_payment_clause
@@ -181,3 +182,25 @@ def test_model_excerpt_is_verified_against_complete_local_evidence():
     selected = model.select("付款期限", [{"contract_id": contract, "evidence": evidence}])
     assert selected == {contract: {"chunk_id": "only_authorized", "text": quote}}
     assert payment_excerpt(evidence) == selected[contract]
+
+
+def test_ranked_summary_scores_only_exact_payment_sentences_and_tolerates_unavailability():
+    first, missing, degraded = uuid4(), uuid4(), uuid4()
+    early = "合同生效后7日内支付预付款。"
+    final = "甲方应在收到发票后30日内完成付款。"
+    other = "经甲方确认验收后15日内付清项目款项。"
+    rows = [
+        {"contract_id": first, "evidence": [{"chunk_id": "a", "text": early}, {"chunk_id": "b", "text": final}]},
+        {"contract_id": missing, "evidence": [{"chunk_id": "c", "text": "双方未约定付款方式。"}]},
+        {"contract_id": degraded, "evidence": [{"chunk_id": "d", "text": other}]},
+    ]
+
+    def rerank(*, query, documents, top_n):
+        assert query == "发票后的付款期限" and top_n == 1
+        if documents == [other]:
+            raise RerankError("model unavailable")
+        assert documents == [early, final]
+        return [RerankResult(index=1, relevance_score=0.7)]
+
+    summary = RankedPaymentSummary(SimpleNamespace(rerank=rerank))
+    assert summary.select("发票后的付款期限", rows) == {first: {"chunk_id": "b", "text": final}}
