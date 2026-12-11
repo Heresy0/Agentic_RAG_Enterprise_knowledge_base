@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>合同工作台</title>
+  <link rel="stylesheet" href="./ui/assets/workspace.css">
+  <script type="module" src="./ui/assets/workspace.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <span class="wordmark"><span class="brand-icon" aria-hidden="true"></span>合同工作台</span>
+      <nav class="tabs" role="tablist" aria-label="工作台" hidden id="workspace-tabs">
+        <button type="button" id="archive-tab" role="tab" aria-controls="archive-panel" aria-selected="true">合同档案</button>
+        <button type="button" id="search-tab" role="tab" aria-controls="search-panel" aria-selected="false" tabindex="-1">智能检索</button>
+      </nav>
+      <div class="account">
+        <span id="account-name" hidden></span>
+        <button type="button" id="logout" class="button button-quiet" hidden>退出</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-shell">
+    <p id="notice" class="notice" role="status" hidden></p>
+    <section id="sign-in" class="sign-in" aria-labelledby="sign-in-title">
+      <span class="brand-icon" aria-hidden="true"></span>
+      <h1 id="sign-in-title">登录合同工作台</h1>
+      <p>使用企业账号访问已获授权的合同及原文。</p>
+      <button class="button button-primary" id="login" type="button" disabled>企业账号登录</button>
+    </section>
+
+    <section id="archive-panel" role="tabpanel" aria-labelledby="archive-tab" hidden>
+      <div class="page-header">
+        <div>
+          <h1>合同档案</h1>
+          <p id="archive-count" class="subtitle" aria-live="polite">读取合同列表…</p>
+        </div>
+        <button type="button" class="button button-primary" id="new-contract" hidden>＋ 新建档案</button>
+      </div>
+
+      <form id="archive-filters" class="surface filter-bar" aria-label="筛选合同">
+        <label>合同对方<input name="party" type="search" placeholder="公司名称" maxlength="200"></label>
+        <label>最低金额<input name="minimum_amount" inputmode="decimal" placeholder="例如 10000"></label>
+        <label>币种<input name="currency" list="currencies" placeholder="例如 CNY" maxlength="3" pattern="[A-Za-z]{3}"></label>
+        <label>到期起日<input name="expires_from" type="date"></label>
+        <label>到期止日<input name="expires_to" type="date"></label>
+        <div class="form-actions"><button class="button button-secondary" type="submit">筛选</button><button class="button button-quiet" type="reset">清空</button></div>
+      </form>
+
+      <div class="surface archive-table" id="archive-table">
+        <div class="table-tools">
+          <span id="selection-label" aria-live="polite">选择合同后可比较付款条款</span>
+          <button type="button" class="button button-secondary" id="compare-selected" disabled>比较所选</button>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr>
+              <th scope="col" class="select-cell"><input type="checkbox" id="select-page" aria-label="选择本页合同" disabled></th>
+              <th scope="col">合同</th><th scope="col">对方</th><th scope="col">合同金额</th>
+              <th scope="col">到期日期</th><th scope="col">当前版本</th><th scope="col"><span class="sr-only">操作</span></th>
+            </tr></thead>
+            <tbody id="contract-rows"></tbody>
+          </table>
+        </div>
+        <p id="archive-empty" class="empty" hidden>当前范围内没有合同档案。</p>
+        <div class="pagination">
+          <span id="page-range">—</span>
+          <div><button type="button" class="button button-quiet" id="prev-page" disabled>上一页</button><button type="button" class="button button-quiet" id="next-page" disabled>下一页</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="search-panel" role="tabpanel" aria-labelledby="search-tab" hidden>
+      <div class="page-header">
+        <div><h1>智能检索</h1><p class="subtitle">逐份核查付款条款、付款期限和起算条件。</p></div>
+      </div>
+      <form class="surface search-form" id="search-form">
+        <div class="search-scope"><span id="search-scope">全部可访问合同 · 当前版本</span><button type="button" class="button button-quiet" id="clear-scope" hidden>清除选择</button></div>
+        <label for="question">要比较什么</label>
+        <textarea id="question" name="question" rows="3" maxlength="600" placeholder="例如：找出与某公司签订的合同，比较付款期限和起算条件。" required></textarea>
+        <details id="search-filter-details">
+          <summary>精确筛选</summary>
+          <div class="search-filters">
+            <label>合同对方<input name="party" type="search" placeholder="公司名称" maxlength="200"></label>
+            <label>最低金额<input name="minimum_amount" inputmode="decimal" placeholder="例如 10000"></label>
+            <label>币种<input name="currency" list="currencies" placeholder="例如 CNY" maxlength="3" pattern="[A-Za-z]{3}"></label>
+            <label>到期起日<input name="expires_from" type="date"></label>
+            <label>到期止日<input name="expires_to" type="date"></label>
+          </div>
+        </details>
+        <div class="form-actions"><button class="button button-primary" id="run-search" type="submit">比较付款条款</button></div>
+      </form>
+      <section id="results" class="search-results" aria-labelledby="results-title" aria-live="polite" hidden>
+        <div class="result-heading"><h2 id="results-title">比较结果</h2><p id="results-scope"></p></div>
+        <div id="result-rows"></div>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="detail-dialog" class="drawer" aria-labelledby="detail-title">
+    <header class="dialog-head">
+      <div><p id="detail-number" class="subtitle"></p><h2 id="detail-title">合同详情</h2></div>
+      <button class="button button-quiet" type="button" data-close="detail-dialog" aria-label="关闭合同详情">关闭</button>
+    </header>
+    <div class="drawer-body">
+      <p id="detail-notice" class="notice" role="status" hidden></p>
+      <div id="detail-actions" class="detail-actions" hidden>
+        <button class="button button-primary" type="button" id="upload-version" hidden>上传版本</button>
+        <button class="button button-secondary" type="button" id="ask-contract">询问此合同</button>
+        <button class="button button-quiet" type="button" id="edit-contract" hidden>编辑档案</button>
+      </div>
+      <h3>文件版本</h3>
+      <div id="version-rows" class="version-list"></div>
+    </div>
+  </dialog>
+
+  <dialog id="record-dialog" aria-labelledby="record-title">
+    <header class="dialog-head"><h2 id="record-title">新建档案</h2><button class="button button-quiet" type="button" data-close="record-dialog">取消</button></header>
+    <form id="record-form" class="dialog-form">
+      <p class="notice" id="record-notice" role="status" hidden></p>
+      <label id="record-library-field">所属档案库<select name="library_id" required></select></label>
+      <label id="record-number-field">合同编号<input name="number" required maxlength="100"></label>
+      <label>合同名称<input name="title" required maxlength="200"></label>
+      <label>合同类型<select name="kind" required><option value="procurement">采购合同</option><option value="service">服务合同</option></select></label>
+      <div class="form-actions"><button class="button button-primary" id="save-record" type="submit">保存档案</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="version-dialog" aria-labelledby="version-dialog-title">
+    <header class="dialog-head"><h2 id="version-dialog-title">上传版本</h2><button class="button button-quiet" type="button" data-close="version-dialog">取消</button></header>
+    <form id="version-form" class="dialog-form">
+      <p class="notice" id="version-notice" role="status" hidden></p>
+      <label id="version-file-field">合同原件<input name="file" type="file" accept=".pdf,application/pdf" required><small id="upload-limit">可提取文本的 PDF</small></label>
+      <fieldset>
+        <legend>已核验字段</legend>
+        <p class="hint">可留空，处理后可补录。字段用于合同筛选。</p>
+        <div class="fields-grid">
+          <label>甲方<input name="party_a" maxlength="200"></label>
+          <label>乙方<input name="party_b" maxlength="200"></label>
+          <label>合同金额<input name="amount" inputmode="decimal"></label>
+          <label>币种<input name="currency" list="currencies" placeholder="例如 CNY" maxlength="3" pattern="[A-Za-z]{3}"></label>
+          <label>签署日期<input name="signed_on" type="date"></label>
+          <label>到期日期<input name="expires_on" type="date"></label>
+        </div>
+      </fieldset>
+      <div class="form-actions"><button class="button button-primary" id="save-version" type="submit">上传并处理</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="source-dialog" class="source-dialog" aria-labelledby="source-title">
+    <header class="dialog-head"><h2 id="source-title">版本原文</h2><button class="button button-quiet" type="button" data-close="source-dialog">关闭</button></header>
+    <div class="source-body">
+      <p id="source-notice" class="notice" role="status" hidden></p>
+      <blockquote id="source-quote" hidden></blockquote>
+      <a class="button button-secondary" id="source-open" target="_blank" rel="noopener noreferrer" hidden>在新标签打开 PDF</a>
+      <iframe id="source-frame" title="合同原件 PDF" referrerpolicy="no-referrer" hidden></iframe>
+    </div>
+  </dialog>
+  <datalist id="currencies"><option value="CNY"><option value="USD"><option value="EUR"><option value="HKD"><option value="JPY"><option value="GBP"></datalist>
+</body>
+</html>
