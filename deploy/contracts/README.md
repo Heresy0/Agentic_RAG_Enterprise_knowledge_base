@@ -57,6 +57,8 @@ docker compose --env-file deploy/contracts/.env -f deploy/contracts/compose.yaml
 
 可独立设置 `CONTRACT_SUMMARY_BASE_URL`、`CONTRACT_SUMMARY_API_KEY` 和 `CONTRACT_SUMMARY_MODEL`，让兼容 OpenAI 接口的模型选取付款原句。三个参数一起配置。API 会核验返回片段属于查询允许的原文，默认使用本地原句摘录。
 
+Docker Desktop 上可用独立的 [本机模型部署](local-models.md) 启动 Milvus 与 ONNX 重排，并连接宿主机 Ollama，合同片段在本机处理。
+
 ## 查询与恢复
 
 - `/metrics` 提供任务状态数量、待投递 Outbox、已完成阶段平均耗时和查询降级计数。重试和发布检查以合同任务记录为准。

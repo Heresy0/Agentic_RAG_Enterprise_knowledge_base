@@ -83,6 +83,8 @@ jobs:
         run: |
           docker compose --env-file deploy/contracts/.env.example -f deploy/contracts/compose.yaml --profile local-oidc --profile local-redis config --quiet
           docker compose --env-file deploy/contracts/.env.example -f deploy/contracts/compose.yaml -f deploy/contracts/compose.hybrid.yaml --profile local-oidc --profile hybrid-fixture config --quiet
+          docker compose --env-file deploy/contracts/.env.example --env-file deploy/contracts/.env.local-models.example -f deploy/contracts/compose.yaml -f deploy/contracts/compose.local-models.yaml config --quiet
+          python -m py_compile deploy/contracts/local_reranker.py
           python -m deploy.contracts.hybrid_smoke
       - name: Show isolated service logs on failure
         if: failure()
